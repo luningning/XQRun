@@ -1,0 +1,13 @@
+build/
+dist/
+*.p12
+*.jks
+*.keystore
+*.apk
+*.idsig
+*.log
+__pycache__/
+.idea/
+local.properties
+.DS_Store
+Thumbs.db
