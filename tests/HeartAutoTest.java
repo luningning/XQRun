@@ -5,6 +5,37 @@ final class HeartAutoTest {
         for(long t=start;t<=end;t+=1000)hr.sample(t,bpm,true);
     }
     public static void main(String[] args){
+        HeartRate sampleTwo=new HeartRate();samples(sampleTwo,0,10000,80);
+        HeartAuto policyTwo=new HeartAuto();policyTwo.start(0);
+        assert policyTwo.warming(9999)&&!policyTwo.warming(10000);
+        assert policyTwo.evaluate(10000,sampleTwo,50,70,100,140,2)==52;
+        Workout two=WorkoutTest.steady(Workout.RUN,50,50);
+        assert two.hrTarget(52,2,1100)&&two.pending==52;
+        assert WorkoutTest.steady(Workout.RUN,50,50).hrTarget(48,2,1100);
+        HeartAuto restore=new HeartAuto();
+        Workout running=WorkoutTest.steady(Workout.RUN,40,40);
+        restore.start(0);restore.suspend();
+        assert !restore.enabled()&&restore.wanted();
+        assert !restore.restore(running,1100,false)&&!restore.restore(running,3000,true);
+        running.error=1;assert !restore.restore(running,1100,true);running.error=0;
+        running.pending=45;assert !restore.restore(running,1100,true);running.pending=0;
+        running.locked=true;assert !restore.restore(running,1100,true);running.locked=false;
+        assert restore.restore(running,1100,true);
+        HeartRate restoredHr=new HeartRate();
+        samples(restoredHr,1100,10100,80);
+        assert restore.evaluate(11099,restoredHr,40,60,100,140,5)==0;
+        assert restore.evaluate(11100,restoredHr,40,60,100,140,5)==45;
+        restore.cancel();restore.suspend();
+        assert !restore.restore(running,1200,true);
+        int[] edges={89,90,107,108,125,126,143,144,161,162,179,180};
+        for(int i=0;i<edges.length;i++)assert HeartZones.zone(edges[i],180)==(i+1)/2;
+        assert HeartZones.zone(126,181)==2 && HeartZones.zone(127,181)==3;
+        HeartZones z=new HeartZones();
+        assert z.update(125,180,0)==2 && z.update(126,180,1)==2;
+        assert z.update(126,180,3000)==2 && z.update(126,180,3001)==3;
+        assert z.update(180,180,3002)==6 && z.update(-1,180,3003)==-1;
+        assert z.update(118,180,3004)==2 && z.update(118,0,3005)==-1;
+        assert Goals.valid("hrMax",180)&&!Goals.valid("hrMax",241);
         assert HeartRate.parse(new byte[]{0,72})==72;
         assert HeartRate.parse(new byte[]{1,(byte)150,0})==150;
         assert HeartRate.parse(new byte[]{0,29})==-1&&HeartRate.parse(new byte[]{0,(byte)241})==-1;

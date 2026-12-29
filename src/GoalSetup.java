@@ -24,6 +24,7 @@ final class GoalSetup {
             u.key(tabs,mode?"目标距离":"目标时间",16,d==mode?LIME:CARD,d==mode?BG:FG,()->show(mode));
         }
         u.space(c.body,18);
+        if(u.glass)u.note(c.body,d?"目标距离":"目标时间",d?MINT:GOLD);
         number=adjuster(c.body,true);number.setOnClickListener(v->input(-1));
         c.body.addView(u.label(d?"公里 km   ·   每次 0.1 km":"分钟 / 秒   ·   每次 1 分钟",14,DIM,false),-1,u.dp(34));
         LinearLayout options=u.row(c.body,50);
@@ -97,6 +98,8 @@ final class GoalSetup {
     void refresh(){
         prefs.edit().putInt(key(),amount).putInt(key()+"Speed",speed).apply();
         GoalRun g=new GoalRun(distance,amount,speed);
+        number.setTextColor(u.color(FG,distance?MINT:GOLD));velocity.setTextColor(u.color(FG,LIME));
+        estimate.setTextColor(u.color(LIME,distance?GOLD:MINT));
         number.setText(distance?Records.dist(g.threshold):Workout.clock(amount*60L));
         velocity.setText(Workout.km(speed));
         for(int i=0;i<4;i++){

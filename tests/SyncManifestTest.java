@@ -7,6 +7,19 @@ final class SyncManifestTest {
         try{new SyncManifest(id,file,System.currentTimeMillis(),"0.9.0",bytes,sha,records,0);assert false;}catch(RuntimeException expected){}
     }
     public static void main(String[] args){
+        long day=86400000L,base=5000;
+        assert !BackupPolicy.due(base+day,base);
+        assert BackupPolicy.due(base+day+1,base);
+        assert !BackupPolicy.due(base-10,base);
+        assert !BackupPolicy.due(day+1,0);
+        assert !BackupPolicy.changed("same","same");
+        assert BackupPolicy.changed("previous","current");
+        assert BackupPolicy.safe("local","local");
+        assert !BackupPolicy.safe("local","newer");
+        assert !BackupPolicy.safe("local",null);
+        assert BackupPolicy.safe("",null);
+        assert !BackupPolicy.safe("","other");
+        System.out.println("PASS NAS: 24h boundary, content change and remote conflict");
         String sha=SyncManifest.sha256("abc".getBytes(StandardCharsets.UTF_8));
         assert sha.equals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         SyncManifest m=new SyncManifest("20261225-abcdef12","snapshots/20261225-abcdef12.xqsnap",1766630000000L,"0.9.0",12345,sha,7,2);

@@ -10,30 +10,65 @@ import static local.xq.run.Archive.check;
 /** Validated v2 metadata. Never restore an active connection or pending command. */
 final class Extras {
     static JSONObject snapshot(Main a)throws Exception{
+        return snapshot(a,a.journal.getReadableDatabase(),a.courses.store);
+    }
+    static JSONObject snapshot(Context a,SQLiteDatabase db,CourseStore store)throws Exception{
         JSONObject obj=new JSONObject(),settings=new JSONObject();
-        for(Map.Entry<String,?> e:a.prefs.getAll().entrySet()){
-            String key=e.getKey();if(!key.equals("mm")&&!key.equals("active"))settings.put(key,e.getValue());
+        SharedPreferences local=a.getSharedPreferences("xqrun",0);
+        Map<String,?> prefs=new TreeMap<>(local.getAll());
+        obj.put("defaultGrid",!prefs.containsKey("slot0")&&!prefs.containsKey("rows"));
+        obj.put("appearance",new JSONObject(ThemePrefs.export(prefs)));
+        for(Map.Entry<String,?> e:prefs.entrySet()){
+            String key=e.getKey();if(!ThemePrefs.isKey(key)&&!key.equals("mm")&&!key.equals("active"))settings.put(key,e.getValue());
         }
-        for(int i=0;i<a.cards.length;i++)settings.put("slot"+i,a.cards[i]);
-        for(int i=0;i<4;i++)settings.put("preset"+i,a.w.presets[i]);
+        int[] cards=slots(local);
+        for(int i=0;i<cards.length;i++)settings.put("slot"+i,cards[i]);
+        int[] presets=new Workout().presets;
+        for(int i=0;i<4;i++){
+            int saved=local.getInt("preset"+i,presets[i]);
+            settings.put("preset"+i,Workout.validPreset(saved)?saved:presets[i]);
+        }
         settings.put("allCards",true);
-        obj.put("settings",settings).put("voice",a.courses.prefs.getBoolean("voice",true));
+        obj.put("settings",settings).put("voice",a.getSharedPreferences("courses",0).getBoolean("voice",true));
         JSONArray plans=new JSONArray();
-        CourseStore store=a.courses.store;
         for(Course c:store.load())if(c.level==0){
             JSONArray steps=new JSONArray();
             for(Course.Part p:c.parts)steps.put(new JSONArray().put(p.name).put(p.sec).put(p.speed));
             plans.put(new JSONArray().put(c.id).put(c.title).put(steps));
         }
-        return obj.put("runGoals",new JSONObject(a.getSharedPreferences("runGoals",0).getAll())).put("plans",plans).put("stars",new JSONArray(store.stars()))
-            .put("baseline",a.journal.query("SELECT * FROM baseline").getJSONArray(0));
+        JSONArray baseline=new JSONArray();
+        try(Cursor c=db.rawQuery("SELECT * FROM baseline",null)){
+            check(c.moveToFirst());baseline.put(c.getString(0)).put(c.getString(1));
+        }
+        return obj.put("runGoals",new JSONObject(new TreeMap<>(a.getSharedPreferences("runGoals",0).getAll())))
+            .put("plans",plans).put("stars",new JSONArray(new TreeSet<>(store.stars()))).put("baseline",baseline);
+    }
+    static int[] slots(SharedPreferences prefs){
+        int[] cards=new int[Home.METRICS.length];
+        boolean[] used=new boolean[cards.length];int pos=0;
+        for(int i=0;i<cards.length;i++){
+            int id=prefs.getInt("slot"+i,-1);
+            if(id>=0&&id<cards.length&&!used[id]&&(id!=7||prefs.getBoolean("allCards",false))){cards[pos++]=id;used[id]=true;}
+        }
+        for(int i=0;i<used.length;i++)if(!used[i])cards[pos++]=i;
+        return cards;
     }
     final List<Course> courses=new ArrayList<>();
     final List<String> favorites=new ArrayList<>();
     final Map<String,Object> settings=new HashMap<>();
     final Map<String,Integer> targets=new HashMap<>();
+    final boolean defaultGrid;
+    final Map<String,Object> appearance;
     final boolean voice;final long mm,ms;
     Extras(JSONObject obj)throws Exception{
+        defaultGrid=obj.optBoolean("defaultGrid",false);
+        if(obj.has("appearance")){
+            JSONObject saved=obj.getJSONObject("appearance");
+            Map<String,Object> raw=new HashMap<>();
+            for(String key:ThemePrefs.KEYS)if(saved.has(key))raw.put(key,saved.get(key));
+            ThemePrefs.export(raw); // Validate before writing. Preserve absent fields for local merges.
+            appearance=raw;
+        }else appearance=null;
         voice=obj.getBoolean("voice");
         JSONObject goals=obj.optJSONObject("runGoals");
         if(goals!=null)for(Iterator<String> keys=goals.keys();keys.hasNext();){
@@ -59,7 +94,7 @@ final class Extras {
                 }else check(s.length()<=48);
                 if(k.equals("birth")&&!s.isEmpty())check(!java.time.LocalDate.parse(s).isAfter(java.time.LocalDate.now()));
                 settings.put(k,s);
-            }else if(k.matches("allCards|awake|auto|autosave|todayTime|on[0-4]"))settings.put(k,data.getBoolean(k));
+            }else if(k.matches("hrBadge|hrBar|allCards|awake|auto|autosave|todayTime|on[0-4]"))settings.put(k,data.getBoolean(k));
             else if(v instanceof Integer){
                 int n=data.getInt(k);check(Goals.valid(k,n));if(k.startsWith("slot"))slots.add(n);settings.put(k,n);
             }
@@ -103,6 +138,7 @@ final class Extras {
             }
             plans.setTransactionSuccessful();
         }finally{plans.endTransaction();}
+        settings.putAll(ThemePrefs.restore(appearance,a.prefs.getAll(),replace));
         SharedPreferences.Editor e=a.prefs.edit();
         for(String key:a.prefs.getAll().keySet())if(!key.matches("mm|active|logging"))e.remove(key);
         for(Map.Entry<String,Object> entry:settings.entrySet()){
@@ -111,6 +147,10 @@ final class Extras {
             if(v instanceof Boolean)e.putBoolean(k,(Boolean)v);
             if(v instanceof Integer)e.putInt(k,(Integer)v);
             if(v instanceof String)e.putString(k,(String)v);
+        }
+        if(defaultGrid){
+            for(int i=0;i<a.cards.length;i++)e.remove("slot"+i);
+            e.remove("rows").remove("allCards");
         }
         e.putBoolean("auto",false).apply();
         SharedPreferences.Editor goals=a.getSharedPreferences("runGoals",0).edit();

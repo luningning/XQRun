@@ -10,7 +10,9 @@ import android.widget.*;
 import static local.xq.run.Ui.*;
 
 public final class Main extends Activity implements Treadmill.Events {
+    WindowLayout layout;
     final Handler handler=new Handler(Looper.getMainLooper());
+    final SportScreen screen=new SportScreen(this);
     final Workout w=new Workout();
     final int[] cards=new int[Home.METRICS.length];
     SparseIntArray frame=new SparseIntArray();
@@ -47,13 +49,7 @@ public final class Main extends Activity implements Treadmill.Events {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs=getSharedPreferences("xqrun",0);
-        boolean[] used=new boolean[cards.length];
-        int pos=0;
-        for(int i=0;i<cards.length;i++){
-            int id=prefs.getInt("slot"+i,-1);
-            if(id>=0&&id<cards.length&&!used[id]&&(id!=7||prefs.getBoolean("allCards",false))){cards[pos++]=id;used[id]=true;}
-        }
-        for(int i=0;i<used.length;i++)if(!used[i])cards[pos++]=i;
+        System.arraycopy(Extras.slots(prefs),0,cards,0,cards.length);
         for(int i=0;i<4;i++){
             int value=prefs.getInt("preset"+i,w.presets[i]);
             if(Workout.validPreset(value))w.presets[i]=value;
@@ -65,14 +61,6 @@ public final class Main extends Activity implements Treadmill.Events {
         LinearLayout root=ui.column();root.setBackgroundColor(BG);
         FrameLayout frameRoot=new FrameLayout(this);
         frameRoot.setBackgroundColor(BG);
-        frameRoot.setOnApplyWindowInsetsListener((v,i)->{
-            if(Build.VERSION.SDK_INT>=30){
-                android.graphics.Insets safe=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);return i;
-            }
-            v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
-                i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
-        });
         home=new Home(this,root);pages[0]=home.page;
         courses=new Courses(this);journal=new Journal(this);records=new Records(this);logs=new Diagnostics(this);profile=new Profile(this);profile.apply();
         records.show();
@@ -87,14 +75,17 @@ public final class Main extends Activity implements Treadmill.Events {
             TextView v=ui.label(names[i],12,DIM,true);tabs[i]=v;
             v.setOnClickListener(x->select(idx));ui.flex(nav,v,0);
         }
+        home.attachHeart();
         wide=new WidePanel(this,root);
         frameRoot.addView(root,-1,-1);frameRoot.addView(wide.panel,-1,-1);
-        select(0);setContentView(frameRoot);
+        layout=new WindowLayout(this,frameRoot);
+        setContentView(frameRoot);ui.refresh();select(0);
     }
     void select(int index){
         if(index!=0)cancelGoal();
         if(index==1&&courses.training.active())courses.training.show();
         if(tab==2&&records.page<2)records.offsets[records.page]=records.view.getScrollY();
+        if(index!=0)home.clearLock();
         tab=index;if(index==2){records.page=records.lastTab;records.show();}
         if(index==3)profile.go(0);home.hideDetails();
         for(int i=0;i<4;i++){
@@ -115,7 +106,7 @@ public final class Main extends Activity implements Treadmill.Events {
         nav.setVisibility(trainingPage||tab==3&&profile.page!=0||tab==2&&records.page>=2?View.GONE:View.VISIBLE);
         home.stop.setText("■  停止");
         if(courses.training.active()){
-            if(!courses.training.live()||courses.training.lesson.paused||w.resting()){
+            if(!trainingPage||courses.training.lesson.paused||courses.training.live()&&w.resting()){
                 ui.enable(home.minus,false);ui.enable(home.plus,false);
             }
             courses.training.controls();
@@ -124,14 +115,16 @@ public final class Main extends Activity implements Treadmill.Events {
             ui.enable(home.primary,true);
         }
         wide.render(t);
+        NasJob.training=courses.training.active()||journal.h!=null;
+        if(foreground)screen.update(t);
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){
         super.onConfigurationChanged(config);
-        if(wide!=null){render();wide.chrome();getWindow().getDecorView().requestApplyInsets();}
+        if(wide!=null){render();layout.apply();}
     }
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
-        if(focus&&wide!=null&&wide.visible)wide.chrome();
+        if(focus&&layout!=null)layout.apply();
     }
     void connection(){
         if(ble.active){
@@ -161,14 +154,20 @@ public final class Main extends Activity implements Treadmill.Events {
         Runnable action=pendingPermissionAction;pendingPermissionAction=null;
         if(action!=null)action.run();else ble.scan();
     }
+    boolean inForeground(){return foreground;}
     void heartChanged(){if(!isDestroyed())render();}
     public void event(String s){logs.status(s);}
     public void changed(String s){
+        if(courses.training.changedGoalDevice()){
+            courses.training.end("跑步机绑定已改变，目标跑已结束，请核对原设备面板");
+            journal.finish(2);
+        }
         if(courses.training.live()&&!ble.active){
-            if(courses.training.recoverable())courses.training.detach("蓝牙连接中断，训练已暂停 · 重新连接后恢复");
+            if(courses.training.keepGoal())courses.training.feedbackLost("蓝牙断开，请核对面板并重新连接");
+            else if(courses.training.recoverable())courses.training.detach("蓝牙连接中断，训练已暂停 · 重新连接后恢复");
             else courses.training.end("蓝牙已断开，课程终止");
         }
-        if(!ble.active)journal.finish(2);
+        if(!ble.active&&!courses.training.keepGoal())journal.finish(2);
         logs.status(s);status=s;handler.removeCallbacks(flushSpeed);home.hideDetails();
         w.gap();w.locked=false;w.pending=0;w.message="";
 
@@ -176,7 +175,7 @@ public final class Main extends Activity implements Treadmill.Events {
     }
     public void data(long time,SparseIntArray f){
         if(time<w.last)return;
-        if(courses.training.live()&&!w.fresh(time))courses.training.interrupt("数据中断，已切换手动");
+        if(courses.training.live()&&!w.fresh(time))courses.training.feedbackLost("数据中断，调速暂停");
         journal.before(time,f.get(5,-1),f.get(7,-1),f.get(6,-1));
         frame=f;
         w.sample(time,f.get(5,-1),f.get(13,-1),f.get(7,-1),f.get(8,-1),
@@ -260,6 +259,9 @@ public final class Main extends Activity implements Treadmill.Events {
     }
     void send(int action){
         boolean goalStop=action==Workout.STOP&&courses.training.goalActive();
+        if(goalStop&&!ble.active){
+            courses.training.end("离线结束记录，未发送停止，请使用实体停止键");journal.finish(2);render();return;
+        }
         if(goalStop)courses.training.stopping();
         else if(action==Workout.STOP&&courses.training.active()){
             boolean simulated=!courses.training.live();
@@ -267,7 +269,10 @@ public final class Main extends Activity implements Treadmill.Events {
             courses.training.end(offline?"已结束训练 · 未发送停止请求":simulated?"已结束模拟":"停止请求 · 请核对面板");
             if(simulated||offline){render();return;}
         }
-        if((!foreground&&!goalStop)||!ble.received||!ble.active||!w.request(action,now()))return;
+        if((!foreground&&!goalStop)||!ble.received||!ble.active)return;
+        if(action==Workout.START&&courses.training.goalActive()){
+            if(!w.requestGoalStart(now())){courses.training.end("启动条件已变化，请核对面板后重新开始");return;}
+        }else if(!(goalStop?w.requestGoalStop(now()):w.request(action,now())))return;
         if(action==Workout.HOLD&&courses.training.live())courses.training.lesson.pause();
         handler.removeCallbacks(flushSpeed);
         // First command goes immediately; within one interval retain only the newest target.
@@ -316,7 +321,7 @@ public final class Main extends Activity implements Treadmill.Events {
         saved=w.totalMs;
     }
     @Override protected void onResume(){
-        super.onResume();foreground=true;wide.resume();
+        super.onResume();foreground=true;layout.apply();wide.resume();screen.resume();NasJob.schedule(this,profile.nasStore);
         if(ble.received&&w.fresh(now())&&courses.training.detached())courses.training.reconnect();
         handler.post(timer);
     }
@@ -329,7 +334,7 @@ public final class Main extends Activity implements Treadmill.Events {
         save();super.onPause();
     }
     @Override protected void onDestroy(){
-        handler.removeCallbacksAndMessages(null);if(profile!=null)profile.nasSync.shutdown();heartSensor.close();ble.close("已断开");courses.coach.close();journal.finish(2);journal.execute(()->{courses.store.close();journal.close();});journal.worker.shutdown();save();super.onDestroy();
+        NasJob.training=false;screen.stop();handler.removeCallbacksAndMessages(null);if(profile!=null)profile.nasSync.shutdown();heartSensor.close();ble.close("已断开");courses.coach.close();journal.finish(2);journal.execute(()->{courses.store.close();journal.close();});journal.worker.shutdown();save();super.onDestroy();
     }
     @Override protected void onActivityResult(int code,int result,Intent intent){
         super.onActivityResult(code,result,intent);
@@ -340,5 +345,5 @@ public final class Main extends Activity implements Treadmill.Events {
         if(result==RESULT_OK&&intent!=null&&intent.getData()!=null&&code>=71&&code<=74)
             records.files.handle(code,intent.getData());
     }
-    @Override public void onBackPressed(){if(wide.visible){wide.leave();return;}if(home.detailsVisible())home.hideDetails();else if(tab==1&&courses.back())render();else if(tab==2&&records.back())return;else if(tab==3&&profile.back())return;else if(tab!=0)select(0);else moveTaskToBack(true);}
+    @Override public void onBackPressed(){if(home.locked())return;if(wide.visible){wide.leave();return;}if(home.detailsVisible())home.hideDetails();else if(tab==1&&courses.back())render();else if(tab==2&&records.back())return;else if(tab==3&&profile.back())return;else if(tab!=0)select(0);else moveTaskToBack(true);}
 }

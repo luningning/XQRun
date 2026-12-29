@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(dir='build') as folder:
     base=tmp/'base.apk'
     run(tools/'aapt2.exe','compile','--dir','res','-o',tmp/'res.zip')
     run(tools/'aapt2.exe','link','-I',jar,'--manifest','AndroidManifest.xml','--version-code',code,
-        '--version-name',version,'-o',base,tmp/'res.zip')
+        '--version-name',version,'-A','assets','-o',base,tmp/'res.zip')
     run(java/'javac.exe','-encoding','UTF-8','--release','8','-cp',jar,'-d',obj,info,*Path('src').glob('*.java'))
     run(java/'java.exe','-cp',tools/'lib/d8.jar','com.android.tools.r8.D8','--min-api','26',
         '--lib',jar,'--output',tmp/'ui.zip',*obj.rglob('*.class'))

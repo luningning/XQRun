@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>乔跑 · 运动大屏</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 0 0,#104337,transparent 40%),#030607;color:#f7fafb;font:600 1.1vw/1.22 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{height:100vh;display:grid;padding:0 1vw 1vw;gap:.75vw;grid-template-rows:6fr 42fr 12fr 36fr}
+header,.row,.line{display:flex;align-items:center;justify-content:space-between;gap:.65vw}
+header{font-size:1.32vw;padding:0 .5vw}header b{font-size:1.65vw}
+.row{align-items:stretch;min-height:0}.row>*{flex:1;min-width:0}
+section{border:1px solid #415054;border-radius:1.32vw;background:linear-gradient(155deg,#25333480,#0b0e11de);box-shadow:inset 0 1px #ffffff12;padding:1vh 1.3vw;display:flex;flex-direction:column;justify-content:space-evenly;min-height:0;overflow:hidden}
+h3{margin:0;font-size:1.22vw}small,label{color:#b8c4cc;font-size:1.03vw}b{font-size:1.56vw}em{font-style:normal;font-size:1.1vw}
+.lime{color:#baff44}.green{color:#60faab}.mint{color:#5affd2}.blue{color:#5acfff}.pink{color:#ff568c}.orange{color:#ffac44}
+.big{font-size:min(5.95vw,10.7vh);font-weight:740;letter-spacing:-.18vw;text-align:center;line-height:1.06}
+.pair{display:grid;grid-template-columns:1fr 1fr;text-align:center;border-top:1px solid #ffffff24;padding-top:.55vh}
+.pair div+div{border-left:1px solid #ffffff24}
+label{display:block;margin-bottom:.25vh}.pair b{font-size:min(2.18vw,3.83vh)}
+.bar{background:#354343;border-radius:2vw;height:1.3vh;position:relative;flex:1}
+.bar i{display:block;background:linear-gradient(90deg,#29d3ac,#88ffbd);height:100%;border-radius:2vw;transition:width .4s}
+.zone{background:linear-gradient(90deg,#3aa9ff 20%,#43ed9d 20% 40%,#ffda4e 40% 60%,#ff903f 60% 80%,#f94160 80%);height:2vh}
+.zone i{position:absolute;top:-20%;height:140%;width:.32vw;box-shadow:0 0 .4vw black;background:white;transition:left .4s}
+.pill,.call{padding:.55vh .9vw;background:#55ffbb18;color:#65ffb3;border-radius:2vw;text-align:center}
+.call{border-radius:.6vw;font-size:1.26vw;padding:.55vh .3vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dial{position:relative;flex:1;min-height:0}canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+#dial div{position:absolute;bottom:8%;width:100%;font-size:min(6.6vw,12vh)}#dial small{display:block;font-size:1.5vw}
+.big em{font-size:1.6vw;letter-spacing:0}.big{font-variant-numeric:tabular-nums}#metrics section{text-align:center;padding:.6vh .25vw}#metrics b{font-size:2.84vw}
+#metrics label{font-size:1.03vw}.stack{display:grid;gap:.7vw;grid-template-rows:44fr 56fr;min-height:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.25vh .3vw;text-align:center}.grid b{font-size:2.68vw}
+#device b{font-size:1.72vw}#device label{font-size:.94vw}#chart{flex:1.38;gap:1vh}
+#plot{position:relative;flex:1}#center{text-align:center;overflow-wrap:anywhere}#center .big{font-size:min(5.52vw,10.4vh)}
+.stack h3,#legend h3{font-size:1.03vw;color:#b8c4cc;font-weight:600}
+.stack section{padding:.5vh .7vw}
+.grid b,.pair b,#metrics b{white-space:nowrap;line-height:1.05;display:inline-block}
+#device{row-gap:.75vh}
+#ratio{font-size:2vw}
+[hidden]{display:none!important}#warn{position:fixed;top:7%;left:50%;transform:translateX(-50%);background:#872132;padding:1vh 2vw;border-radius:2vw;z-index:4}
+.fade{animation:fade .3s ease-out}@keyframes fade{from{opacity:.15;transform:translateY(5px)}}
+@media(min-aspect-ratio:2/1){main{zoom:.8;height:125vh}}
+</style>
+<div id="warn" hidden></div>
+<main>
+<header><b><span class="lime">➤ 乔跑</span>　⁄　<span id="mode"></span></b><span id="state"></span><span id="link"></span><span id="sensor"></span><b id="time"></b></header>
+<div class="row">
+<section><h3 class="lime">◴ 速度</h3><div id="dial"><canvas id="gauge"></canvas><div class="big"><span id="vel"></span><small>km/h</small></div></div><div id="targets"></div></section>
+<section id="center"></section>
+<section><div class="line"><h3><span class="pink">♥</span> 实时心率</h3><span id="zone" class="pill"></span></div>
+<div class="line"><div class="big pink" id="hr"></div><div><label>最大心率占比</label><b id="ratio"></b></div></div>
+<div><div class="bar zone"><i id="needle"></i></div><div id="range" style="text-align:center;margin-top:1vh"></div></div>
+<div id="heart"></div><div id="auto" class="call"></div></section></div>
+<div class="row" id="metrics"></div>
+<div class="row"><section id="chart"><div class="line" id="legend"></div><div id="plot"><canvas id="graph"></canvas></div></section>
+<div class="stack"><section><h3>◷ 今日累计</h3><div class="grid" id="today"></div></section>
+<section><h3>◇ 设备状态</h3><div class="grid" id="device"></div></section></div></div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), txt=(id,v)=>$(id).textContent=v, fill=(id,v)=>$(id).innerHTML=v;
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const pad=n=>String(n).padStart(2,'0'), dash='—';
+function clock(n){
+ if(!Number.isFinite(n)||n<0)return dash;
+ n=Math.round(n);return (n>=3600?pad(Math.floor(n/3600))+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60)
+}
+const speed=v=>v>=0?(v/10).toFixed(1):dash, km=m=>(m/1000).toFixed(2)+' km';
+const num=(v,u='')=>v>=0?v+'<em> '+u+'</em>':dash;
+const pace=v=>v>0?Math.floor(Math.round(3600/v)/60)+'′'+pad(Math.round(3600/v)%60)+'″<em>/km</em>':dash;
+const cell=(l,v,c='')=>'<div><label>'+l+'</label><b class="'+c+'">'+v+'</b></div>';
+const pair=(a,b,c,d)=>'<div class="pair">'+cell(a,b)+cell(c,d)+'</div>';
+const bar=n=>'<div class="line"><div class="bar"><i style="width:'+n+'%"></i></div>'+n+'%</div>';
+const call=s=>'<div class="call">'+esc(s)+'</div>', big=v=>'<div class="big mint">'+esc(v)+'</div>';
+function center(d,avg){
+ const sec=d.seconds,m=d.meters;
+ if(d.starting)return big('启动中')+call('等待跑带反馈');
+ if(d.mode==='运动总结')return '<h3>本次运动结束</h3>'+big(km(m))+pair('运动时间',clock(sec),'平均配速',pace(avg))+call('等待下一次运动');
+ if(d.week)return '<h3>等待手机开始运动</h3>'+big(new Date().toLocaleTimeString('zh-CN',{hour12:false}))+new Date().toLocaleDateString('zh-CN',{dateStyle:'full'})+pair('近七日距离',km(d.week.reduce((a,b)=>a+b,0)),'运动天数',d.week.filter(x=>x>0).length+' 天')+call('上次运动　'+(d.recent||dash));
+ if(d.plan)return '<h3 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(d.title)+' · 第 '+d.index+'/'+d.plan.length+' 段</h3>'+big(clock(d.remaining))+esc(d.stage)+bar(Math.floor(100*sec/d.total))+pair('本次距离',km(m),'课程时长',clock(d.total))+call((d.remaining<=5?'即将切换 · ':'')+d.next);
+ if(d.goal){
+  const left=d.distance?(avg>0?Math.max(0,(d.goal-m)*3.6/avg):NaN):Math.max(0,d.goal/1000-sec);
+  const eta=Number.isFinite(left)&&d.live&&!d.paused&&d.speed>0?new Date(Date.now()+left*1000).toLocaleTimeString('zh-CN',{hour12:false}):dash;
+  return '<h3>剩余'+(d.distance?'距离':'时间')+'</h3>'+big(d.left)+bar(d.progress)+pair('已跑距离',km(m),d.distance?'目标距离':'目标时间',d.distance?km(d.goal):clock(d.goal/1000))+
+    pair('预计剩余',clock(left),d.distance?'预计总用时':'预计总距离',d.distance?clock(left+sec):avg?km(avg*d.goal/3600):dash)+call('预计完成时间　'+eta)
+ }
+ return '<h3>本次距离</h3>'+big(km(m))+pair('运动时间',clock(sec),'平均配速',pace(avg))+call('今日累计　'+km(d.today))
+}
+function canvas(id){
+ const el=$(id),r=devicePixelRatio,w=el.clientWidth,h=el.clientHeight;
+ el.width=w*r;el.height=h*r;const c=el.getContext('2d');c.scale(r,r);return [c,w,h]
+}
+function dial(v){
+ const [c,w,h]=canvas('gauge'),r=Math.min(w*.45,h*.69);
+ c.translate(w/2,h*.75);c.textAlign='center';c.textBaseline='middle';c.font='bold '+r*.15+'px Segoe UI';
+ for(let i=0;i<=120;i++){
+  let a=Math.PI*(.91+1.18*i/120),x=Math.cos(a),y=Math.sin(a),major=i%20===0;
+  c.strokeStyle=i<=v?'#baff41':'#495158';c.lineWidth=r*.017;
+  c.beginPath();c.moveTo(r*x,r*y);c.lineTo(r*x*(major?.82:.91),r*y*(major?.82:.91));c.stroke();
+  if(major){c.fillStyle='white';c.fillText(i/10,r*x*.69,r*y*.69)}
+ }
+}
+function graph(d){
+ const [c,w,h]=canvas('graph'),week=d.week,pts=d.points;
+ const l=w*.057,r=w-l,b=h*.87,t=h*.09,span=Math.max(1,d.total||d.seconds);
+ c.font='600 '+Math.min(w*.021,h*.089)+'px Segoe UI';c.textBaseline='middle';
+ for(let i=0;i<=4;i++){
+  let y=b-(b-t)*i/4;c.strokeStyle='#344041';c.beginPath();c.moveTo(l,y);c.lineTo(r,y);c.stroke();
+  if(!week){c.textAlign='right';c.fillStyle='#baff44';c.fillText(i*3,l-5,y);c.textAlign='left';c.fillStyle='#ff568c';c.fillText(i*60,r+5,y);
+   c.textAlign='center';c.fillStyle='#c7ced2';c.fillText(clock(span*i/4),l+(r-l)*i/4,h*.956)}
+ }
+ if(week){
+  const max=Math.max(1,...week);c.textAlign='center';
+  week.forEach((m,i)=>{let x=l+(r-l)*(i+.5)/7,y=b-(b-t)*.88*m/max;
+   c.fillStyle='#61ffbc';c.fillRect(x-w*.034,y,w*.068,b-y);c.fillText((m/1000).toFixed(2),x,y-h*.07);
+   let date=new Date();date.setDate(date.getDate()-6+i);c.fillStyle='#ccc';c.fillText((date.getMonth()+1)+'/'+date.getDate(),x,h*.95)});return
+ }
+ if(d.plan){
+  let x=l;c.fillStyle='#68abff36';for(const [sec,v] of d.plan){let width=(r-l)*sec/span;c.fillRect(x,b,width-1,-(b-t)*v/120);x+=width}
+ }
+ for(let k=1;k<=2;k++){
+  c.strokeStyle=k===1?'#baff44':'#ff568c';c.lineWidth=w*.0035;c.beginPath();let pen=false;
+  for(const p of pts){if(p[k]<0){pen=false;continue}
+   const x=l+(r-l)*p[0]/span,y=b-(b-t)*p[k]/(k*120);
+   if(pen)c.lineTo(x,y);else c.moveTo(x,y);pen=true
+  }c.stroke()
+ }
+}
+let lastMode='',stamp=-1,changedAt=0;
+function render(d){
+ const avg=d.seconds?d.meters*3.6/d.seconds:0;
+ txt('mode',d.mode);txt('state',d.paused?'已暂停':d.status);$('state').className=d.live&&!d.fault?'green':'orange';
+ txt('link',(d.connected?'蓝牙已连接':'蓝牙未连接')+(d.background?' · 后台':''));txt('sensor',d.bpm>0?'心率在线':'心率无信号');txt('time',new Date().toLocaleTimeString('zh-CN',{hour12:false}));
+ txt('vel',speed(d.speed));dial(d.speed);
+ fill('targets',pair('目标速度',speed(d.target)+' km/h','调速步长',speed(d.step)+' km/h'));
+ fill('center',center(d,avg));
+ if(lastMode!==d.mode){$('center').classList.remove('fade');void $('center').offsetWidth;$('center').classList.add('fade');lastMode=d.mode}
+ txt('zone',d.zone);fill('hr',num(d.bpm,'bpm'));const pct=d.bpm>0&&d.max>0?100*d.bpm/d.max:0;
+ txt('ratio',pct?pct.toFixed(1)+'%':dash);$('needle').hidden=!pct;$('needle').style.left=Math.max(0,Math.min(99,2*pct-100))+'%';
+ txt('range','目标心率 '+d.low+'–'+d.high+' bpm');
+ fill('heart',pair('平均心率',num(d.mean,'bpm'),'最高心率',num(d.highHr||-1,'bpm'))+pair('燃脂时长',d.highHr&&d.max?clock(d.fat):dash,'有氧时长',d.highHr&&d.max?clock(d.aero):dash));
+ txt('auto','自动调速 · '+d.auto);
+ fill('metrics',[['◷ 已用时间',clock(d.seconds),'mint'],['↗ 实时配速',pace(d.speed/10),'blue'],['◴ 平均配速',pace(avg),'pink'],['◉ 平均速度',num(avg.toFixed(1),'km/h'),'green'],['↑ 最高速度',num(speed(d.peak),'km/h'),'blue'],['♨ 消耗热量',num(d.kcal,'kcal'),'orange']].map(([l,v,c])=>'<section>'+cell('<span class="'+c+'">'+l+'</span>',v)+'</section>').join(''));
+ fill('today',cell('距离',km(d.today),'mint')+cell('运动时间',clock(d.duration),'blue')+cell('消耗',num(d.energy,'kcal'),'orange'));
+ fill('device',[['跑带',d.status],['人体检测',d.person<0?dash:d.person===1?'在位':'未检测到'],['功率',num(d.watts,'W')],['设备故障',d.fault<0?dash:d.fault||'无'],['数据同步',d.live?'正常':'等待反馈'],['自动调速',d.auto.split(' · ').pop()]].map(([l,v])=>cell(l,v,!d.live||d.fault?'orange':'green')).join(''));
+ fill('legend',d.week?'<h3>近七日运动距离 · km</h3>':'<h3>运动趋势</h3>'+(d.plan?'<span class="blue">▥ 课程计划</span>':'')+'<span class="lime">━ 速度 (km/h)</span><span class="pink">━ 心率 (bpm)</span>');graph(d);
+ const values=[...document.querySelectorAll('.pair b,.grid b,#metrics b')];
+ const widths=values.map(el=>[el.parentElement.clientWidth,el.offsetWidth,parseFloat(getComputedStyle(el).fontSize)]);
+ values.forEach((el,i)=>{const [room,width,size]=widths[i];if(width>room)el.style.fontSize=(size*room/width*.98)+'px'});
+ warn(d.locked||d.fault>0?'设备异常，请核对跑步机面板':!d.live&&!d.week?'跑步机反馈中断，请核对实体面板':d.paused?'训练已暂停 · 请核对跑带状态':'')
+}
+function warn(s){txt('warn',s);$('warn').hidden=!s;document.querySelector('main').style.opacity=s?.55:1}
+async function poll(){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),1800);
+ try{
+  const res=await fetch('/live',{signal:controller.signal,cache:'no-store'});
+  if(!res.ok)throw Error();
+  const d=await res.json();if(!d.mode)throw Error();
+  if(stamp!==d.stamp){stamp=d.stamp;changedAt=Date.now()}
+  if(Date.now()-changedAt>3200)throw Error();
+  render(d)
+ }catch(e){warn(stamp<0?'等待手机共享 · 正在重试':'连接中断 · 数据已冻结，正在重连')}
+ finally{clearTimeout(timeout);setTimeout(poll,500)}
+}
+poll();
+</script></html>

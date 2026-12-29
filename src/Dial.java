@@ -7,6 +7,8 @@ import android.view.View;
 /** Draw in a fixed design space, then fit to the available width and height. */
 final class Dial extends View {
     private int value=-1;
+    private float arc=-1;
+    private android.animation.ValueAnimator motion;
     private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF ring=new RectF(-123,-123,123,123);
     private final Typeface number=Typeface.create("sans-serif-black",Typeface.NORMAL);
@@ -14,6 +16,13 @@ final class Dial extends View {
     void update(int v){
         if(v<0||v>120)v=-1;
         if(value==v)return;
+        if(motion!=null)motion.cancel();
+        if(value>=0&&v>=0&&isShown()&&((Main)getContext()).ui.motionAllowed()){
+            motion=android.animation.ValueAnimator.ofFloat(arc,v);
+            motion.setDuration(320);
+            motion.addUpdateListener(anim->{arc=(float)anim.getAnimatedValue();invalidate();});
+            motion.start();
+        }else arc=v;
         value=v;
         setContentDescription("实时速度 "+Workout.km(v)+" 千米每小时");
         invalidate();
@@ -23,7 +32,7 @@ final class Dial extends View {
         c.save();c.translate(getWidth()/2f,getHeight()/2f+49*s);c.scale(s,s);
         pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(14);
         for(int i=0;i<60;i++){
-            pen.setColor(2*i<value?0xffc2fa32:0xff323439);
+            pen.setColor(2*i<arc?0xffc2fa32:0xff323439);
             c.drawArc(ring,165+i*3.5f,2.56f,false,pen);
         }
         pen.setStyle(Paint.Style.FILL);pen.setTextAlign(Paint.Align.CENTER);

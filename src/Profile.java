@@ -19,7 +19,7 @@ final class Profile {
     final NasStore nasStore;final NasSync nasSync;
     int page,rev;TextView device,sensors,signal,treadmillBind,heartBind;ImageView avatar;
     final String[] intervals={"每 500 米","每 1 公里","每 5 分钟","每 10 分钟"};
-    final String[] titles={"我的","个人资料","我的设备","运动目标","运动偏好","数据管理","关于乔跑","蓝牙诊断","运行日志","首页数据卡片","设备绑定","NAS 同步"};
+    final String[] titles={"我的","个人资料","我的设备","运动目标","运动偏好","数据管理","关于乔跑","蓝牙诊断","运行日志","首页数据卡片","设备绑定","NAS 同步","外观设置"};
     Profile(Main a){
         this.a=a;p=a.prefs;u=a.ui;view=new ScrollView(a);body=u.column();view.addView(body);
         int pad=u.dp(16);body.setPadding(pad,pad,pad,pad);
@@ -31,9 +31,11 @@ final class Profile {
         else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     void reload(){
-        apply();a.weight=p.getFloat("kg",0);
+        u.refresh();apply();a.weight=p.getFloat("kg",0);
         for(int i=0;i<4;i++)a.w.presets[i]=p.getInt("preset"+i,a.w.presets[i]);
-        for(int i=0;i<a.cards.length;i++)a.cards[i]=p.getInt("slot"+i,a.cards[i]);
+        for(int i=0;i<a.cards.length;i++){
+            a.cards[i]=p.getInt("slot"+i,i);
+        }
         a.courses.coach.enabled=a.courses.prefs.getBoolean("voice",true);
         if(!a.courses.training.active())a.courses.list();
         if(a.tab==3)go(5);else if(a.tab==2)a.records.show();
@@ -45,7 +47,17 @@ final class Profile {
     }
     TextView item(String name,String value,Runnable tap){
         LinearLayout l=u.row(body,55);l.setBackground(u.surface(CARD,14,0));
-        TextView n=u.label("   "+name,15,FG,true);n.setGravity(Gravity.CENTER_VERTICAL);u.flex(l,n,1);
+        boolean screen=name.equals("运动大屏");
+        if(u.glass||screen){
+            int kind=screen?10:name.contains("外观")?4:name.contains("目标")?5:name.contains("偏好")?6:
+                name.contains("绑定")?7:name.contains("NAS")||name.contains("备份")||name.contains("恢复")?8:
+                name.contains("资料")?3:2;
+            ImageView icon=new ImageView(a);
+            int color=kind==4?PURPLE:kind==5?LIME:kind==7?PINK:kind==8?MINT:BLUE;
+            icon.setImageDrawable(new NavIcon(kind,color,u.dp(24)));
+            l.addView(icon,u.dp(40),-1);
+        }
+        TextView n=u.label((u.glass?"":"   ")+name,15,FG,true);n.setGravity(Gravity.CENTER_VERTICAL);u.flex(l,n,1);
         TextView v=u.label(value+(tap==null?"   ":"   ›   "),14,DIM,false);
         v.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);u.flex(l,v,1);
         if(tap!=null)l.setOnClickListener(x->tap.run());u.space(body,4);return v;
@@ -57,6 +69,7 @@ final class Profile {
         LinearLayout bar=u.row(body,48);
         if(k>0)u.arrow(bar,this::back);
         TextView title=u.label(titles[k],k==0?26:20,FG,true);
+        if(u.glass)title.setTextSize(k==0?30:24);
         if(k==0)title.setGravity(Gravity.CENTER_VERTICAL);u.flex(bar,title,0);
         if(k>0)bar.addView(new View(a),u.dp(48),-1);u.space(body,14);
         if(k==0||k==3||k==5){
@@ -85,6 +98,7 @@ final class Profile {
         }
         if(k==10)bindings();
         if(k==11)nas();
+        if(k==12)new Appearance(this).show();
         a.render();
     }
     void update(){
@@ -141,13 +155,14 @@ final class Profile {
         image(p.getString("avatar",""));long t=base.optLong(1);double m=base.optDouble(0)/1000;int n=0;
         for(JSONArray r:list)if(r.optInt(14)==0&&r.optInt(13)!=3){n++;m+=r.optDouble(6);t+=r.optLong(5);}
         LinearLayout l=u.row(body,80);
-        for(String s:new String[]{dist(m)+" km\n累计距离",n+" 次\n运动次数",time(t)+"\n累计时长"})u.flex(l,u.label(s,15,FG,true),0);
+        if(u.glass)l.setBackground(u.surface(CARD,20,0));
+        for(String s:new String[]{dist(m)+" km\n累计距离",n+" 次\n运动次数",time(t)+"\n累计时长"})u.flex(l,u.label(s,15,u.color(FG,s.contains("距离")?MINT:s.contains("时长")?GOLD:FG),true),0);
         l.setOnClickListener(v->{a.records.period=3;a.records.lastTab=0;a.records.offsets[0]=0;a.select(2);});
         u.space(body,12);deviceCard();
         item("设备绑定","跑步机 / 心率设备",()->go(10));
         u.space(body,12);item("个人资料",a.weight>0?fmt("%.1f kg",a.weight):"设置体重",()->go(1));
         item("运动目标",p.getBoolean("on0",true)?"每周 "+p.getInt("goal0",3)+" 次":"查看",()->go(3));
-        item("运动偏好","",()->go(4));item("数据管理","",()->go(5));item("关于乔跑","V"+BuildInfo.VERSION,()->go(6));
+        item("运动大屏",a.screen.label(),a.screen::show);item("运动偏好","",()->go(4));item("外观设置",u.glass?"灵动玻璃":"经典运动",()->go(12));item("数据管理","",()->go(5));item("关于乔跑","V"+BuildInfo.VERSION,()->go(6));
     }
     EditText input(String label,String value,boolean number){
         LinearLayout l=u.row(body,59);u.flex(l,u.label(label,15,DIM,false),0);
@@ -268,16 +283,21 @@ final class Profile {
         });
     }
     Switch toggle(String label,boolean on){
-        Switch sw=new Switch(a);sw.setText(label);sw.setTextSize(15);sw.setTextColor(FG);sw.setChecked(on);body.addView(sw,-1,u.dp(52));return sw;
+        Switch sw=new Switch(a);sw.setText(label);sw.setTextSize(15);sw.setTextColor(FG);sw.setChecked(on);u.tintSwitch(sw);body.addView(sw,-1,u.dp(52));return sw;
     }
     void option(String key,String label,boolean fallback){
         toggle(label,p.getBoolean(key,fallback)).setOnCheckedChangeListener((v,on)->{p.edit().putBoolean(key,on).apply();apply();});
+    }
+    private String[] stepLabels(){
+        String[] values=new String[Workout.STEPS.length];
+        for(int i=0;i<values.length;i++)values[i]=Workout.km(Workout.STEPS[i])+" km/h";
+        return values;
     }
     void options(){
         section("快捷速度   km/h");LinearLayout l=u.row(body,50);
         for(int i=0;i<4;i++){int k=i;u.key(l,Workout.km(a.w.presets[i]),17,CARD,LIME,()->a.editPreset(k));}
         u.space(body,12);
-        item("调速步长",Workout.km(a.w.step)+" km/h",()->choose("调速步长",new String[]{"0.1 km/h","0.3 km/h","0.5 km/h","0.8 km/h","1.0 km/h"},i->{
+        item("调速步长",Workout.km(a.w.step)+" km/h",()->choose("调速步长",stepLabels(),i->{
             p.edit().putInt("step",Workout.STEPS[i]).apply();apply();go(4);
         }));
         item("首页数据卡片",p.getInt("rows",4)*3+" 项",()->go(9));
@@ -286,16 +306,31 @@ final class Profile {
         });
         item("播报间隔",intervals[p.getInt("interval",1)],()->choose("播报间隔",intervals,i->{p.edit().putInt("interval",i).apply();a.milestone=a.progressUnit();go(4);}));
         option("auto","课程自动调速 · 下次打开课程生效",false);
+        section("心率分区");
+        int estimate=HeartZones.estimate(p.getString("birth",""));
+        int max=p.getInt("hrMax",estimate);
+        item("最大心率",max==0?"请设置生日或手动输入":max+" bpm · "+(p.contains("hrMax")?"手动":"估算"),()->{
+            NumberPicker picker=new NumberPicker(a);
+            picker.setMinValue(100);picker.setMaxValue(240);picker.setValue(max==0?180:max);
+            picker.setWrapSelectorWheel(false);
+            new AlertDialog.Builder(a).setTitle("最大心率 bpm").setView(picker)
+                .setNegativeButton("取消",null)
+                .setNeutralButton("按年龄估算",(d,i)->{p.edit().remove("hrMax").apply();go(4);})
+                .setPositiveButton("保存",(d,i)->{picker.clearFocus();p.edit().putInt("hrMax",picker.getValue()).apply();go(4);}).show();
+        });
+        option("hrBadge","显示运动状态",true);
+        option("hrBar","显示心率分区条",true);
+        u.note(body,"最大心率默认按 220 减年龄估算。分区仅表示估算强度，不测量实际燃脂量，也不改变调速目标。",DIM);
         section("心率自动调速");
         item("心率下限",p.getInt("hrLow",HeartAuto.DEFAULT_LOW)+" bpm",()->pickHeartRange(true));
         item("心率上限",p.getInt("hrHigh",HeartAuto.DEFAULT_HIGH)+" bpm",()->pickHeartRange(false));
         item("最高速度",Workout.km(p.getInt("hrMaxSpeed",HeartAuto.DEFAULT_MAX_SPEED))+" km/h",this::pickHeartMaxSpeed);
         int hrStep=p.getInt("hrStep",HeartAuto.DEFAULT_STEP);
-        item("调速步长",Workout.km(hrStep)+" km/h",()->choose("心率调速步长",new String[]{"0.1 km/h","0.3 km/h","0.5 km/h","0.8 km/h","1.0 km/h"},i->{
+        item("调速步长",Workout.km(hrStep)+" km/h",()->choose("心率调速步长",stepLabels(),i->{
             p.edit().putInt("hrStep",Workout.STEPS[i]).apply();
-            a.courses.training.cancelHeartAuto("设置已修改，心率自动调速已退出");go(4);
+            a.courses.training.suspendHeart("设置已修改，等待重新采集心率");go(4);
         }));
-        u.note(body,"低于下限逐级加速、高于上限逐级减速，最高不超过设定速度，最低 1.0 km/h。设置修改、暂停、停止、断连、后台或心率异常会退出；目标跑手动调速会作为新基准并继续自动调速。",DIM);
+        u.note(body,"低于下限逐级加速、高于上限逐级减速，最高不超过设定速度，最低 1.0 km/h。临时中断后，同一目标跑在前台恢复稳定运行且心率有效时重新等待 10 秒。手动关闭、结束或更换心率设备后不恢复。",DIM);
         option("awake","屏幕常亮",true);option("autosave","运动结束自动保存",true);
         u.note(body,"关闭后普通运动暂存到数据管理。目标跑在停机确认后自动保存。",DIM);
     }
@@ -313,7 +348,7 @@ final class Profile {
                 int lo=low?n:p.getInt("hrLow",HeartAuto.DEFAULT_LOW),hi=low?p.getInt("hrHigh",HeartAuto.DEFAULT_HIGH):n;
                 if(!HeartAuto.validZone(lo,hi)){a.toast("心率下限必须小于上限");return;}
                 p.edit().putInt("hrLow",lo).putInt("hrHigh",hi).apply();
-                a.courses.training.cancelHeartAuto("设置已修改，心率自动调速已退出");go(4);
+                a.courses.training.suspendHeart("设置已修改，等待重新采集心率");go(4);
             }).show();
     }
     void pickHeartMaxSpeed(){
@@ -326,7 +361,7 @@ final class Profile {
         new AlertDialog.Builder(a).setTitle("心率自动调速最高速度").setView(pick)
             .setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->{
                 p.edit().putInt("hrMaxSpeed",10+pick.getValue()).apply();
-                a.courses.training.cancelHeartAuto("设置已修改，心率自动调速已退出");go(4);
+                a.courses.training.suspendHeart("设置已修改，等待重新采集心率");go(4);
             }).show();
     }
     long size(boolean clear){
@@ -342,18 +377,26 @@ final class Profile {
         long bytes=0;for(String n:a.databaseList())bytes+=a.getDatabasePath(n).length();
         u.card(body,"本地数据库",fmt("%.2f MB",bytes/1048576.));
         for(int i=0;i<4;i++){int k=i;item(new String[]{"全部运动记录","空载测试","中断记录","待保存"}[i],nums[i]+" 条",()->a.records.manage(k));}
-        section("数据操作");
+        section("备份与恢复");
         item("NAS 同步",nasStore.configured()?"WebDAV · HTTPS":"未配置",()->go(11));
         item("备份数据","JSON",()->a.records.files.pick(71));
         item("恢复数据","JSON",()->{if(a.ble.active||a.courses.training.active())a.toast("请先结束运动并断开设备");else a.records.files.pick(72);});
         item("导出运动记录","CSV",()->a.records.files.pick(73));
-        u.note(body,"备份含资料和体重，请妥善保管。恢复合并记录和课程，覆盖偏好及个人资料，课程自动调速将关闭。",DIM);
+        u.note(body,"备份含外观设置、资料和体重，请妥善保管。恢复合并记录和课程，覆盖偏好及个人资料，课程自动调速将关闭。",DIM);
         item("清理分享缓存",fmt("%.1f KB",size(false)/1024.),()->{size(true);go(5);});
         item("清理诊断日志",fmt("%.1f KB",a.logs.bytes()/1024.),()->{a.logs.clear();a.journal.execute(()->a.runOnUiThread(()->{if(page==5&&a.tab==3)go(5);}));});
     }
     void refreshBindings(){
         if(a.isDestroyed()||a.tab!=3||page!=10)return;
         go(10);
+    }
+    void deviceHeader(TextView text,boolean heart){
+        if(!u.glass){body.addView(text,-1,-2);return;}
+        LinearLayout line=u.row(body,112);line.setBackground(u.surface(CARD,20,0));
+        ImageView icon=new ImageView(a);icon.setImageDrawable(new NavIcon(heart?7:9,heart?PINK:MINT,u.dp(56)));
+        line.addView(icon,u.dp(76),-1);
+        text.setGravity(Gravity.CENTER_VERTICAL);text.setTextColor(heart?PINK:MINT);
+        text.setAutoSizeTextTypeUniformWithConfiguration(11,17,1,1);u.flex(line,text,5);
     }
     void bindings(){
         treadmillBind=null;heartBind=null;
@@ -369,7 +412,7 @@ final class Profile {
                 for(Treadmill.Found f:list)u.key(u.row(body,52),f.name+"\n"+f.address+"   ·   "+f.rssi+" dBm",13,CARD,FG,()->confirmBindTreadmill(f));
             }
         }else{
-            treadmillBind=u.label("",15,FG,true);treadmillBind.setGravity(Gravity.START);body.addView(treadmillBind,-1,-2);u.space(body,6);
+            treadmillBind=u.label("",15,FG,true);treadmillBind.setGravity(Gravity.START);deviceHeader(treadmillBind,false);u.space(body,6);
             LinearLayout row=u.row(body,48);
             if(a.ble.active)u.key(row,"断开连接",14,CARD,FG,()->a.ble.close("已断开 · 断开蓝牙不会停车"));
             else u.key(row,"直接连接",14,LIME,BG,()->a.connection());
@@ -393,7 +436,7 @@ final class Profile {
                 for(HeartSensor.Entry e:entries)u.key(u.row(body,54),e.name+(e.hr?"   ·   心率服务":"")+"\n"+e.address+"   ·   "+e.rssi+" dBm",13,CARD,FG,()->confirmBindHeart(e));
             }
         }else{
-            heartBind=u.label("",15,FG,true);heartBind.setGravity(Gravity.START);body.addView(heartBind,-1,-2);u.space(body,6);
+            heartBind=u.label("",15,FG,true);heartBind.setGravity(Gravity.START);deviceHeader(heartBind,true);u.space(body,6);
             LinearLayout row=u.row(body,48);
             if(a.heartSensor.connected||a.heartSensor.connecting)u.key(row,"断开",14,CARD,RED,()->a.heartSensor.disconnect());
             else u.key(row,"直接连接",14,LIME,BG,()->a.ensureBluetooth(()->a.heartSensor.connectBound()));
@@ -473,6 +516,13 @@ final class Profile {
             nasStore.save(nasStore.url(),nasStore.user(),nasStore.password(),"");go(11);
         });
         if(nasStore.configured()){
+            Switch autoSync=new Switch(a);autoSync.setText("有变动时自动备份");autoSync.setTextColor(FG);
+            autoSync.setChecked(nasStore.automatic());u.tintSwitch(autoSync);body.addView(autoSync,-1,u.dp(52));
+            autoSync.setOnCheckedChangeListener((v,on)->{nasStore.automatic(on);go(11);});
+            if(nasStore.automatic()){
+                u.note(body,nasStore.baseline()==0?"请先测试连接或手动同步一次。":"距上次同步或首次验证超过 24 小时后，有变动才上传。运动中延后，系统调度可能延迟。",DIM);
+                if(!nasStore.note().isEmpty())u.note(body,nasStore.note(),DIM);
+            }
             u.space(body,10);
             u.key(u.row(body,48),"立即同步到 NAS",16,LIME,BG,()->nasSyncNow(false));
             u.space(body,6);
@@ -493,7 +543,7 @@ final class Profile {
             if(busy.isShowing())busy.dismiss();
             if(error==null){
                 if(!nasStore.save(nasStore.url(),nasStore.user(),nasStore.password(),pin==null?"":pin)){a.toast("配置保存失败，请检查系统密钥库");return;}
-                a.toast("连接成功，配置已保存");go(11);return;
+                nasStore.verified();a.toast("连接成功，配置已保存");go(11);return;
             }
             if(fingerprint!=null&&!fingerprint.isEmpty()){
                 new AlertDialog.Builder(a).setTitle("NAS HTTPS 证书不受系统信任")
@@ -530,9 +580,9 @@ final class Profile {
     void about(){
         ImageView icon=new ImageView(a);icon.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));body.addView(icon,-1,u.dp(88));
         body.addView(u.label("乔跑   XQ RUN\nV"+BuildInfo.VERSION,22,FG,true),-1,u.dp(92));
-        item("版本更新记录","",()->info("版本更新记录","当前版本 "+BuildInfo.VERSION+"\n\n• NAS HTTPS WebDAV 一键同步与完整恢复\n• 心率自动调速、目标跑心率大卡、五档调速步长\n• 跑步机与心率设备扫描绑定\n• 运动日历、每日目标、训练现场恢复\n\n完整历史见仓库 CHANGELOG.md"));
+        item("版本更新记录","",()->info("版本更新记录","当前版本 "+BuildInfo.VERSION+"\n\n• 沉浸式全屏与 NAS 变动自动备份\n• 新增局域网只读运动大屏\n• 新增外观设置：经典运动与灵动玻璃主题\n• NAS HTTPS WebDAV 一键同步与完整恢复\n• 运动仪表盘改版、课程心率分区、含 0.2 km/h 的六档步长\n• 跑步机与心率设备扫描绑定\n• 运动日历、每日目标、训练现场恢复\n\n完整历史见仓库 CHANGELOG.md"));
         item("开源项目致谢","",()->info("项目致谢","感谢 bejaylee/xiaoqiao-treadmill 提供参考。\n设备通信使用 OVICX 原厂组件，仅供个人设备测试。"));
-        item("隐私说明","",()->info("隐私说明","默认本机存储。只有你在 我的→数据管理→NAS 同步 主动配置并点击时，才通过 HTTPS WebDAV 上传到自己的 NAS：快照包含全部运动记录、设置、个人资料及蓝牙设备绑定，不包含 NAS 密码或诊断日志，不接入其他服务器。NAS 密码由系统密钥库加密。诊断只采集应用可见的状态和属性。"));
+        item("隐私说明","",()->info("隐私说明","默认本机存储。运动大屏默认自动开启，后台尽量保持。局域网内能访问地址的设备可直接通过明文 HTTP 查看运动、心率及近期统计，可在运动大屏中关闭。NAS 配置验证后默认启用有变动时自动备份，可在 我的→数据管理→NAS 同步 关闭。通过 HTTPS WebDAV 上传到自己的 NAS：快照包含全部运动记录、设置、个人资料及蓝牙设备绑定，不包含 NAS 密码或诊断日志，不接入其他服务器。NAS 密码由系统密钥库加密。诊断只采集应用可见的状态和属性。"));
         item("运行日志","",()->go(8));
     }
     void info(String title,String text){new AlertDialog.Builder(a).setTitle(title).setMessage(text).setPositiveButton("关闭",null).show();}

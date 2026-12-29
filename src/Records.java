@@ -89,12 +89,19 @@ final class Records {
     }
     void draw(){
         body.removeAllViews();view.scrollTo(0,0);
+        if(page<2&&u.glass){
+            TextView heading=u.label(page==0?"运动记录":"运动日历",29,FG,true);
+            heading.setGravity(Gravity.CENTER_VERTICAL);body.addView(heading,-1,u.dp(54));
+        }
         LinearLayout bar=u.row(body,48);
         if(page<2){
             for(int i=0;i<2;i++){
                 int k=i;LinearLayout col=u.column();u.flex(bar,col,0);
-                col.addView(u.label(k==0?"运动记录":"运动日历",21,k==page?FG:DIM,true),-1,u.dp(41));
-                if(page==i){
+                if(u.glass){
+                    col.setBackground(u.surface(k==page?LIME:CARD,23,0));
+                    col.addView(u.label(k==0?"运动记录":"运动日历",16,k==page?BG:FG,true),-1,-1);
+                }else col.addView(u.label(k==0?"运动记录":"运动日历",21,k==page?FG:DIM,true),-1,u.dp(41));
+                if(page==i&&!u.glass){
                     View indicator=new View(a);indicator.setBackground(u.surface(LIME,2,0));
                     col.setGravity(Gravity.CENTER_HORIZONTAL);col.addView(indicator,u.dp(74),u.dp(3));
                 }
@@ -164,7 +171,21 @@ final class Records {
             }
             int at=body.getChildCount();
             String tag=(r.optInt(13)==3?"待保存 · ":"")+(r.optInt(14)==1?"测试 · ":"")+(r.optInt(13)==2?"中断 · ":"");
-            u.card(body,(r.optString(11).isEmpty()?"›   ":"▥   ")+dist(r.optDouble(6))+" km    "+time(r.optLong(5)),tag+r.optString(2)+"    "+stamp(r)+"\n"+
+            if(u.glass){
+                LinearLayout tile=u.column();tile.setBackground(u.surface(CARD,18,0));
+                tile.setPadding(u.dp(14),u.dp(10),u.dp(14),u.dp(10));
+                body.addView(tile,-1,-2);
+                LinearLayout header=u.row(tile,32);
+                TextView name=u.label(tag+r.optString(2),16,FG,true);
+                name.setGravity(Gravity.CENTER_VERTICAL);u.flex(header,name,0);
+                header.addView(u.label(stamp(r)+"  ›",12,DIM,false));
+                LinearLayout data=u.row(tile,36);
+                u.flex(data,u.label(dist(r.optDouble(6))+" km",16,MINT,true),0);
+                u.flex(data,u.label(time(r.optLong(5)),15,GOLD,true),0);
+                u.flex(data,u.label(heat(r),14,ORANGE,true),0);
+                tile.addView(u.label("配速  "+pace(avg(r.optDouble(6),r.optLong(5)))+" /km   ·   热量为估算值",12,DIM,false));
+                u.space(body,9);
+            }else u.card(body,(r.optString(11).isEmpty()?"›   ":"▥   ")+dist(r.optDouble(6))+" km    "+time(r.optLong(5)),tag+r.optString(2)+"    "+stamp(r)+"\n"+
                 pace(avg(r.optDouble(6),r.optLong(5)))+" /km     ·     "+heat(r)+"   估算     ›");
             body.getChildAt(at).setOnClickListener(v->open(r));
         }
@@ -192,7 +213,7 @@ final class Records {
             bars[i]+=metric==0?x/1000:metric==1?t/60000.:kg*x/1000;
         }
         LinearLayout box=u.column();box.setBackground(u.surface(CARD,20,0));body.addView(box,-1,-2);
-        u.space(box,18);box.addView(u.label(dist(m)+" km",38,LIME,true));
+        u.space(box,18);box.addView(u.label(dist(m)+" km",38,u.color(LIME,MINT),true));
         u.note(box,picked.size()+" 次运动      "+time(ms)+"      "+(known?Math.round(cal)+" kcal 估算":"热量 —"),FG);
         u.note(box,fmt("均速  %.1f km/h       均配速  %s",avg(m,ms),pace(avg(m,ms))),DIM);
         if(period==3&&base.optLong(0)+base.optLong(1)>0)u.note(box,"另有升级前累计  "+dist(base.optDouble(0)/1000)+" km · "+time(base.optLong(1)),DIM);
@@ -203,12 +224,27 @@ final class Records {
         for(int j=0;j<count;j++){
             int i=j;View bar=new View(a);
             int height=max==0?2:Math.max(2,(int)(118*bars[i]/max));
-            bar.setBackground(u.surface(bars[i]>0?LIME:LINE,4,0));
+            bar.setBackground(u.surface(bars[i]>0?u.color(LIME,metric==0?MINT:metric==1?GOLD:ORANGE):LINE,4,0));
             LinearLayout cell=u.column();cell.setGravity(Gravity.BOTTOM);cell.addView(bar,-1,u.dp(height));u.flex(plot,cell,count>15?1:3);
             cell.setOnClickListener(v->label.setText((period<2?start.plusDays(i):period==2?start.plusMonths(i).getMonthValue()+"月":start.getYear()+i+"年")+"   "+
               (metric==2&&unknown[i]?"热量不完整":fmt("%.2f",bars[i])+new String[]{" km"," 分钟"," kcal"}[metric])));
         }
         body.addView(label,-1,u.dp(38));a.profile.goalLine(body,rows);u.note(body,"最近运动   /   "+picked.size(),LIME);list(picked);
+    }
+    static final class DayRing extends android.graphics.drawable.Drawable {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final long ms;
+        DayRing(long ms,int width){this.ms=ms;paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(width);paint.setStrokeCap(Paint.Cap.ROUND);}
+        public void draw(Canvas c){
+            if(ms<0)return;
+            Rect b=getBounds();float x=b.exactCenterX(),y=b.exactCenterY(),r=Math.min(x,y)-paint.getStrokeWidth();
+            if(r<=0)return;
+            paint.setColor(0xff16463f);c.drawCircle(x,y,r,paint);
+            paint.setColor(MINT);c.drawArc(x-r,y-r,x+r,y+r,-90,Math.min(360,ms/10000f),false,paint);
+        }
+        public void setAlpha(int a){paint.setAlpha(a);}
+        public void setColorFilter(ColorFilter f){paint.setColorFilter(f);}
+        public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
     void calendar(){
         YearMonth ym=YearMonth.from(day);
@@ -233,11 +269,29 @@ final class Records {
             int level=ms<0?0:ms<900000?1:ms<1800000?2:ms<3600000?3:4;
             TextView cell=u.label(""+num,14,level>2?BG:FG,true);
             cell.setBackground(u.surface(new int[]{CARD,0xff344728,0xff527230,0xff95c938,LIME}[level],10,d.equals(day)?FG:0));
+            if(u.glass){
+                boolean selected=d.equals(day);
+                cell.setTextColor(selected?BG:FG);
+                cell.setBackground(selected?u.surface(LIME,13,0):new DayRing(ms,u.dp(3)));
+            }
             cell.setOnClickListener(v->{day=d;go(1);});u.flex(line,cell,2);
         }
-        u.note(body,"运动时长   浅 → 亮     15 / 30 / 60 分钟",DIM);
+        u.note(body,u.glass?"每日运动时长 · 满环为 60 分钟":"运动时长   浅 → 亮     15 / 30 / 60 分钟",DIM);
         DailyTotals.Day stat=daily.get(day);
-        u.note(body,day+"    当日累计距离 "+dist(stat.meters)+" km    累计时间 "+time(stat.ms),LIME);
+        if(u.glass){
+            double kcal=0;boolean known=true;
+            for(JSONArray row:chosen){
+                double kg=row.optDouble(3);
+                if(kg<=0)known=false;else kcal+=kg*row.optDouble(6)/1000;
+            }
+            u.note(body,day.toString(),FG);
+            LinearLayout summary=u.row(body,68);
+            summary.setBackground(u.surface(CARD,18,0));
+            u.flex(summary,u.label(dist(stat.meters)+" km",15,MINT,true),1);
+            u.flex(summary,u.label(time(stat.ms),15,GOLD,true),1);
+            u.flex(summary,u.label(known?Math.round(kcal)+" kcal":"—",15,ORANGE,true),1);
+            u.space(body,10);
+        }else u.note(body,day+"    当日累计距离 "+dist(stat.meters)+" km    累计时间 "+time(stat.ms),LIME);
         list(chosen);
     }
     void detail(){

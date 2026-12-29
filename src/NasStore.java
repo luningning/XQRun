@@ -11,7 +11,8 @@ import javax.crypto.spec.GCMParameterSpec;
 final class NasStore {
     private static final String KEY_ALIAS="xqrun-nas-webdav";
     private final SharedPreferences p;
-    NasStore(Context context){p=context.getSharedPreferences("nas-sync",0);}
+    private final Context app;
+    NasStore(Context context){app=context.getApplicationContext();p=context.getSharedPreferences("nas-sync",0);}
     String url(){return p.getString("url","");}
     String user(){return p.getString("user","");}
     String pin(){return p.getString("pin","");}
@@ -47,10 +48,42 @@ final class NasStore {
         try{
             SharedPreferences.Editor e=p.edit().putString("url",url).putString("user",user).putString("pin",pin==null?"":pin);
             if(password==null||password.isEmpty())e.remove("password");else e.putString("password",seal(password));
-            e.commit();return true;
+            if(!url.equals(url())||!user.equals(user())){
+                e.remove("lastId").remove("lastSync").remove("digest").remove("verified").remove("note").remove("checked");
+            }
+            e.putLong("revision",revision()+1);
+            boolean saved=e.commit();
+            if(saved)NasJob.schedule(app,this);
+            return saved;
         }catch(Exception ex){android.util.Log.w("XQRun","nas save");return false;}
     }
     String password(){return open(p.getString("password",""));}
-    void synced(String id){p.edit().putString("lastId",id).putLong("lastSync",System.currentTimeMillis()).apply();}
-    void clear(){p.edit().remove("url").remove("user").remove("password").remove("pin").remove("lastId").remove("lastSync").apply();}
+    boolean automatic(){return p.getBoolean("automatic",true);}
+    long revision(){return p.getLong("revision",0);}
+    long baseline(){return lastSync()>0?lastSync():p.getLong("verified",0);}
+    boolean ready(){return automatic()&&configured()&&baseline()>0;}
+    String digest(){return p.getString("digest","");}
+    String note(){return p.getString("note","");}
+    long checked(){return p.getLong("checked",0);}
+    void result(String note){p.edit().putString("note",note).putLong("checked",System.currentTimeMillis()).apply();}
+    void automatic(boolean value){
+        p.edit().putBoolean("automatic",value).putLong("revision",revision()+1).remove("checked").remove("note").apply();
+        NasJob.schedule(app,this);
+    }
+    void unchanged(String digest){
+        p.edit().putString("digest",digest).apply();result("上次检查：数据没有变化");
+    }
+    void verified(){
+        if(baseline()==0)p.edit().putLong("verified",System.currentTimeMillis()).apply();
+        NasJob.schedule(app,this);
+    }
+    void synced(String id,String digest){
+        p.edit().putString("lastId",id).putLong("lastSync",System.currentTimeMillis())
+            .putString("digest",digest).remove("note").remove("checked").apply();
+        NasJob.schedule(app,this);
+    }
+    void clear(){
+        p.edit().clear().putLong("revision",revision()+1).apply();
+        NasJob.schedule(app,this);
+    }
 }

@@ -23,6 +23,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ## 发版
 
 1. 按语义版本更新 VERSION。版本码为主版本 × 10000 + 次版本 × 100 + 修订号，后两项均小于 100。同步更新 CHANGELOG 和对应 RELEASE 文档。
-2. 构建并检查 dist 的版本、包名、ABI、签名和权限：0.9.0 起为 NAS WebDAV 同步保留 `INTERNET`，仍不应出现其他未声明网络权限；检查升级后隐私说明与用户主动触发同步的范围一致。按 TESTING 完成回归并记录真机、固件、日期与结果。
-3. 运行 python package.py 生成源码和安装包合集。分发范围限本人测试。保留历史版本及密钥。
+2. 构建并检查 dist 的版本、包名、ABI、签名和权限：0.9.0 起为 NAS WebDAV 同步保留 `INTERNET`，仍不应出现其他未声明网络权限；检查升级后隐私说明涵盖运动大屏和自动备份。按 TESTING 完成回归并记录真机、固件、日期与结果。
+3. 运行 python package.py 生成源码和安装包合集。源码合集仅用于本地归档。公开发布前核对依赖授权，单独上传已签名的 APK 至 GitHub Releases。保留历史版本及密钥。
 4. 回退时优先使用共存的旧诊断应用，先断开新版。Android 默认禁止降级安装；请勿在无备份时卸载。

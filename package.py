@@ -3,7 +3,7 @@ from pathlib import Path
 os.chdir(Path(__file__).parent)
 v=Path("VERSION").read_text().strip()
 apk=Path("dist")/("XQRun-"+v+".apk")
-files=[Path(f) for f in ["VERSION","README.md","AGENTS.md","CHANGELOG.md","NOTICE.md","PRIVACY.md","AndroidManifest.xml",
+files=[Path(f) for f in ["assets/screen.html","VERSION","README.md","AGENTS.md","CHANGELOG.md","NOTICE.md","PRIVACY.md","AndroidManifest.xml",
                          "test.py","build.py","install.ps1","package.py",".gitignore"]]
 for directory,pattern in [("src","*.java"),("tests","*.java"),("res","*.xml"),("docs","*.md")]:
     files.extend(Path(directory).rglob(pattern))

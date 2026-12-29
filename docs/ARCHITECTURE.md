@@ -86,4 +86,21 @@ Workout 新增 STOPPING=2，status 返回停止中；现有积分只在 RUN，ca
 
 
 ## 0.9.0
-新增独立网络能力，仅用户操作触发。NasStore 使用 nas-sync 偏好保存 HTTPS WebDAV 目录、用户名、证书指纹和 lastId；密码用 AndroidKeyStore AES/GCM 加密封装，不进入其他备份。WebDavClient 只用 HttpsURLConnection，拒绝非 https URL；自签证书用 X509TrustManager 精确 SHA-256 指纹固定并在测试失败时用临时信任探测证书指纹，用户确认后重试。syncToNas 在 IO 线程先 prepare/readManifest 检查冲突，再在 Journal 单线程捕获 NasSnapshot（Archive.backupString+Extras+DeviceBindingStore），上传 .part MOVE 后写 manifest.tmp MOVE；manifest 是无敏感字段的 SyncManifest 文本。restoreLatest 下载后校验 size/SHA/id/count，提交 Journal.worker 捕获本机安全快照，再 NasSnapshot.apply→Archive.restoreText(replace=true)，Archive 在历史事务内 DELETE runs/points 并调用 Extras.merge(replace=true) 清空 plans/stars/runGoals/courses prefs 后写快照；baseline直接替换；prefs仍保留 mm/active/logging，auto强制false安全例外，随后写回设备绑定。任何异常尝试用安全快照回退并通知 UI，成功后 Journal.totals 重算并 Profile.reload。Manifest 使用纯 Java 便于测试；INTERNET 权限仅此功能使用，build.py 由拒绝改为要求该权限。
+NAS 支持手动操作与 FR62 后台任务。NasStore 使用 nas-sync 偏好保存 HTTPS WebDAV 目录、用户名、证书指纹和 lastId；密码用 AndroidKeyStore AES/GCM 加密封装，不进入其他备份。WebDavClient 使用 TLS 套接字，拒绝非 https URL；自签证书用 X509TrustManager 精确 SHA-256 指纹固定并在测试失败时用临时信任探测证书指纹，用户确认后重试。syncToNas 在 IO 线程先 prepare/readManifest 检查冲突，再在 Journal 单线程捕获 NasSnapshot（Archive.backupString+Extras+DeviceBindingStore），上传 .part MOVE 后写 manifest.tmp MOVE；manifest 是无敏感字段的 SyncManifest 文本。restoreLatest 下载后校验 size/SHA/id/count，提交 Journal.worker 捕获本机安全快照，再 NasSnapshot.apply→Archive.restoreText(replace=true)，Archive 在历史事务内 DELETE runs/points 并调用 Extras.merge(replace=true) 清空 plans/stars/runGoals/courses prefs 后写快照；baseline直接替换；prefs仍保留 mm/active/logging，auto强制false安全例外，随后写回设备绑定。任何异常尝试用安全快照回退并通知 UI，成功后 Journal.totals 重算并 Profile.reload。Manifest 使用纯 Java 便于测试；INTERNET 权限与运动大屏共用，build.py 由拒绝改为要求该权限。
+
+## 0.9.3 目标跑控制边界
+
+Workout 在内存区分目标跑 STOP 确认和通用启动检查。HeartAuto 分离本轮开启意愿和实际评估状态，Training 在前台定时复核，不从重连回调调速。目标跑断线保留内存现场和本次记录，不积分缺失时段，不跨进程恢复。WidePanel 复用原有按钮动作和 HeartCard，不持有设备。
+
+## 0.9.4 展示层
+WidePanel 按 PanelState 切换三栏，同一数据网格按模式放在中栏或右栏。Home 与 Training 共用竖屏操作键。HeartCard 只读模式不挂载开关，StageStrip 只读取 Lesson。Workout.STEPS 同时驱动偏好选项和 Goals 校验，未增加存储字段。
+
+## 1.0.0 外观与存储
+Ui 统一创建并刷新 Surface、文字、背景与导航。Appearance 仅操作外观首选项，预览不引用真实控制对象。角色配色取决于指标类型。ThemePrefs 在 JVM 中完成十一项默认值和类型校验。Extras 将外观隔离在可选元数据对象内，防止旧版 settings 对陌生整型字段的校验阻断恢复。NAS 沿用 Archive 和 Extras，无新增端点或权限。恢复完成后 Profile.reload 重新读取外观。
+
+### FR59–60
+SportScreen 在应用存活期间发布白名单 JSON 快照，ScreenStats 有界曲线与有效时长积分。ScreenServer 使用固定工作线程、受限请求和无缓存响应，浏览器每 500ms 轮询，无需配对，前台和后台共用监听器，前台立即检查，后台尽力保活，端口失败重试。开关仅保存在 local_screen，独立于备份。无控制端点，没有 Treadmill 引用。静态 assets/screen.html 随 APK 打包。
+
+### FR61–62 · 1.1.2
+WindowLayout 统一窗口显示，EdgeSpace 对可见系统栏、键盘、手势及挖孔取重叠最大值。横屏对边列和按钮局部避让。
+NasJob 由持久化 JobScheduler 和前台补查触发，与手动上传恢复串行，后台只读打开 history.db，不实例化 Journal 或蓝牙。Archive 与 Extras 共用快照写入逻辑。变动摘要覆盖 XQRun-2 及绑定，按记录 ID、元数据键和收藏排序，排除生成时间、版本和随机 ID。nas-sync 私有偏好保存任务开关、上次成功时间和摘要。自动上传创建唯一快照，再次核对远端 ID，条件 PUT 清单。已有清单要求强 ETag，首次要求 If-None-Match。冲突或网络中断可能留下未被清单引用的文件。

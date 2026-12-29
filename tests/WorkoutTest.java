@@ -13,6 +13,20 @@ final class WorkoutTest {
             int mark=Workout.dialMark(v);
             assert mark==(v%20==0?v/20:-1);
         }
+        for(int retained:new int[]{0,10,55}){
+            Workout r=steady(Workout.RUN,55,55);
+            assert r.requestGoalStop(1100);
+            r.tick(11200);
+            assert r.locked&&!r.goalReady(11200);
+            r.sample(11300,Workout.IDLE,0,0,retained,0,1,0);
+            assert !r.goalReady(11300);
+            r.sample(11800,Workout.IDLE,0,0,retained,0,1,0);
+            r.sample(12300,Workout.IDLE,0,0,retained,0,1,0);
+            assert r.goalReady(12300)&&!r.goalReady(15000);
+            assert r.requestGoalStart(12300)&&!r.requestGoalStart(12300);
+        }
+        assert !steady(5,0,55).goalReady(1100);
+        assert !steady(5,0,-1).goalReady(1100);
         Workout w=steady(5,0,10);
         assert w.allowed(Workout.START,1200);
         assert !w.allowed(Workout.START,2600);

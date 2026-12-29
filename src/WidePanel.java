@@ -17,20 +17,18 @@ final class WidePanel {
     final Training training;
     final PanelState state=new PanelState();
     final View portrait;
-    final LinearLayout panel,tiles,courseBox,todayWideBox;
-    final ScrollView goalScroll;
-    final LinearLayout goalTiles,goalHeart;
-    final LinearLayout[] quickRows=new LinearLayout[2];
-    final Dial dial;
-    final TextView heading,phase,link,lock,exit,back,caption,big,progress,next,courseTime,goal,primary,stop,plus,minus;
-    final TextView quickTitle,todayWideValue,todayWideLabel,todayWideHint;
-    final TextView goalHeartValue,goalHeartNote;
-    final TextView[] quick=new TextView[4],stats=new TextView[4],labels=new TextView[4];
-    final TextView[] goalStats=new TextView[4],goalLabels=new TextView[4];
-    final ProgressBar bar;
-    final Bars bars;
+    final LinearLayout head,panel,goalContent,goalBottom,speedCol,dataCol,deviceCol,top,hardware,courseBox,grid;
+    final TextView heading,phase,link,lock,exit,back,primary,stop,plus,minus;
+    final TextView daily,dailyCaption,goalValue,goalCaption,goalProgress,person,power,goalInfo;
+    final TextView courseStage,countdown,next,courseTime;
+    final TextView[] quick=new TextView[4],goalStats=new TextView[4];
+    final HeartCard goalHeart,monitor;
+    final Dial goalDial;
+    final ProgressBar goalBar;
+    final StageStrip bars;
+    int layoutMode=-1;
     final OrientationEventListener sensor;
-    boolean visible,foreground,details;
+    boolean visible,foreground;
     Lesson current;
     int direction=2;
     long down;
@@ -43,8 +41,7 @@ final class WidePanel {
     WidePanel(Main activity,View portrait){
         this.portrait=portrait;a=activity;u=a.ui;w=a.w;training=a.courses.training;
         panel=u.column();panel.setVisibility(View.GONE);panel.setBackgroundColor(BG);
-        panel.setPadding(u.dp(6),0,u.dp(6),u.dp(6));
-        LinearLayout head=u.row(panel,42);
+        head=u.row(panel,42);
         back=button(head,"←",40,this::leave);
         heading=text(21,FG);heading.setGravity(Gravity.CENTER_VERTICAL);u.flex(head,heading,2);
         phase=text(13,LIME);u.flex(head,phase,2);
@@ -65,100 +62,92 @@ final class WidePanel {
             return false;
         });
         exit=button(head,"竖屏",48,this::leave);
-        LinearLayout content=new LinearLayout(a);grow(panel,content,1);
-        LinearLayout left=col(content,38),mid=col(content,34),right=col(content,28);
-        dial=new Dial(a);grow(left,dial,1);
-        goal=text(16,FG);left.addView(goal,-1,u.dp(28));
-        LinearLayout hero=u.column();card(hero);grow(mid,hero,46);
-        caption=text(14,FG);grow(hero,caption,3);
-        big=text(55,LIME);grow(hero,big,7);
-        bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(LIME));
-        hero.addView(bar,-1,u.dp(6));progress=text(13,DIM);grow(hero,progress,3);
-        u.space(mid,5);
-        tiles=u.column();grow(mid,tiles,54);
-        for(int i=0;i<2;i++){
-            LinearLayout row=new LinearLayout(a);grow(tiles,row,1);
-            for(int j=0;j<2;j++){
-                int k=i*2+j;
-                LinearLayout box=col(row,1);card(box);
-                stats[k]=text(24,FG);labels[k]=text(12,DIM);
-                grow(box,stats[k],6);grow(box,labels[k],4);
+        back.setVisibility(View.GONE);
+        ScrollView viewport=new ScrollView(a);
+        viewport.setFillViewport(true);viewport.setVerticalScrollBarEnabled(false);
+        grow(panel,viewport,1);
+        goalContent=new LinearLayout(a){
+            @Override protected void onMeasure(int width,int height){
+                int safe=Math.max(u.dp(202),MeasureSpec.getSize(height));
+                super.onMeasure(width,MeasureSpec.makeMeasureSpec(safe,MeasureSpec.EXACTLY));
             }
-            if(i==0)u.space(tiles,5);
-        }
-        goalScroll=new ScrollView(a);goalScroll.setVerticalScrollBarEnabled(false);goalScroll.setVisibility(View.GONE);
-        grow(mid,goalScroll,54);
-        goalTiles=u.column();goalScroll.addView(goalTiles,new ScrollView.LayoutParams(-1,-2));
-        goalHeart=u.column();goalHeart.setGravity(Gravity.CENTER);card(goalHeart);
-        goalHeartValue=text(38,0xffff6b81);goalHeartNote=text(13,LIME);
-        goalHeart.addView(goalHeartValue,-1,u.dp(44));goalHeart.addView(goalHeartNote,-1,u.dp(24));
-        goalTiles.addView(goalHeart,-1,u.dp(80));
-        u.space(goalTiles,5);
-        for(int i=0;i<2;i++){
-            LinearLayout row=new LinearLayout(a);goalTiles.addView(row,-1,u.dp(60));
-            for(int j=0;j<2;j++){
-                int k=i*2+j;
-                LinearLayout box=col(row,1);card(box);
-                goalStats[k]=text(24,FG);goalLabels[k]=text(12,DIM);
-                grow(box,goalStats[k],6);grow(box,goalLabels[k],4);
+        };
+        viewport.addView(goalContent,-1,-2);
+        speedCol=col(goalContent,22);dataCol=col(goalContent,40);deviceCol=col(goalContent,38);
+        card(speedCol);
+        goalDial=new Dial(a);grow(speedCol,goalDial,6);
+        goalInfo=text(12,DIM);grow(speedCol,goalInfo,1.5f);
+        dailyCaption=text(14,DIM);grow(speedCol,dailyCaption,1.5f);
+        daily=text(29,FG);grow(speedCol,daily,2.6f);
+        View.OnClickListener toggle=v->{if(visible&&!state.locked)training.toggleTodayMetric();};
+        daily.setOnClickListener(toggle);dailyCaption.setOnClickListener(toggle);
+        top=u.column();card(top);grow(dataCol,top,4);
+        LinearLayout headline=new LinearLayout(a);grow(top,headline,3);
+        goalCaption=text(20,FG);u.flex(headline,goalCaption,1);
+        goalValue=text(42,FG);u.flex(headline,goalValue,1);
+        goalBar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
+        goalBar.setMax(100);goalBar.setProgressTintList(android.content.res.ColorStateList.valueOf(LIME));
+        top.addView(goalBar,-1,u.dp(8));goalProgress=text(14,DIM);grow(top,goalProgress,1.5f);
+        courseBox=u.column();card(courseBox);grow(dataCol,courseBox,1);
+        courseStage=text(19,BG);courseStage.setBackground(u.surface(LIME,9,0));grow(courseBox,courseStage,2);
+        countdown=text(40,FG);grow(courseBox,countdown,3);
+        next=text(16,FG);grow(courseBox,next,2);
+        courseTime=text(14,DIM);grow(courseBox,courseTime,1.6f);
+        bars=new StageStrip(a);grow(courseBox,bars,2.5f);
+        grid=u.column();grow(dataCol,grid,5);
+        String[] names={"本次距离","已用时间","实时配速","消耗热量"};
+        for(int i=0;i<4;i+=2){
+            u.space(grid,4);
+            LinearLayout line=new LinearLayout(a);grow(grid,line,1);
+            for(int k=i;k<i+2;k++){
+                LinearLayout box=col(line,1);card(box);
+                grow(box,textLabel(names[k],14),2);
+                goalStats[k]=text(26,FG);grow(box,goalStats[k],3);
             }
-            if(i==0)u.space(goalTiles,5);
         }
-        courseBox=u.column();grow(mid,courseBox,54);
-        next=text(15,FG);card(next);grow(courseBox,next,35);
-        u.space(courseBox,5);
-        LinearLayout timeline=u.column();card(timeline);grow(courseBox,timeline,65);
-        courseTime=text(13,FG);grow(timeline,courseTime,4);
-        bars=new Bars();grow(timeline,bars,6);
-        mid.setOnClickListener(v->{if(!state.locked&&PanelState.mode(current)==1){details=!details;a.render();}});
-        card(right);quickTitle=textLabel("快捷速度   km/h",14);right.addView(quickTitle,-1,u.dp(25));
-        for(int i=0;i<2;i++){
-            LinearLayout row=new LinearLayout(a);quickRows[i]=row;grow(right,row,1);
-            for(int j=0;j<2;j++){
-                int k=i*2+j;
-                quick[k]=key(row,"",33,BG,FG,()->{
-                    if(state.locked||!visible)return;
-                    if(current==null)a.selectSpeed(w.presets[k]);
-                    else if(training.quick[k]!=null)training.quick[k].performClick();
-                });
-                quick[k].setOnLongClickListener(v->{if(!state.locked)a.editPreset(k);return true;});
-            }
-            u.space(right,5);
-        }
-        todayWideBox=u.column();todayWideBox.setGravity(Gravity.CENTER);todayWideBox.setVisibility(View.GONE);
-        todayWideValue=u.label("",26,FG,true);todayWideValue.setSingleLine(true);
-        todayWideValue.setAutoSizeTextTypeUniformWithConfiguration(12,26,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        todayWideLabel=u.label("",11,DIM,false);todayWideHint=u.label("点按切换",10,DIM,false);
-        todayWideBox.addView(todayWideValue,-1,u.dp(38));
-        todayWideBox.addView(todayWideLabel,-1,u.dp(20));
-        todayWideBox.addView(todayWideHint,-1,u.dp(16));
-        todayWideBox.setOnClickListener(v->{
-            if(!visible||current==null||PanelState.mode(current)!=1)return;
-            training.toggleTodayMetric();
+        goalHeart=new HeartCard(training);
+        goalHeart.auto.setOnClickListener(v->{
+            if(visible&&!state.locked&&current==training.lesson)training.toggleHeartAuto();
+            goalHeart.render(SystemClock.elapsedRealtime(),state.locked);
         });
-        grow(right,todayWideBox,2.8f);
-        LinearLayout speed=new LinearLayout(a);grow(right,speed,.8f);
-        minus=key(speed,"−",20,LINE,FG,()->step(-1));
-        plus=key(speed,"+",20,LINE,FG,()->step(1));
-        u.space(panel,7);
-        LinearLayout controls=u.row(panel,54);
-        primary=key(controls,"开始",24,LIME,BG,()->{
+        deviceCol.addView(goalHeart,-1,-2);
+        monitor=new HeartCard(training,true);deviceCol.addView(monitor,-1,-2);
+        u.space(deviceCol,4);
+        hardware=new LinearLayout(a);grow(deviceCol,hardware,1);
+        LinearLayout humanBox=col(hardware,1),powerBox=col(hardware,1);card(humanBox);card(powerBox);
+        grow(humanBox,textLabel("人体检测",13),2);grow(powerBox,textLabel("设备功率",13),2);
+        person=text(23,LIME);power=text(23,FG);grow(humanBox,person,3);grow(powerBox,power,3);
+        u.space(panel,8);
+        goalBottom=u.row(panel,50);
+        for(int i=0;i<4;i++){
+            int k=i;
+            quick[i]=key(goalBottom,"",21,CARD,FG,()->{
+                if(state.locked||!visible)return;
+                if(current==null)a.selectSpeed(w.presets[k]);
+                else if(current.run!=null&&training.quick[k].isEnabled())training.quick[k].performClick();
+            });
+            quick[i].setOnLongClickListener(v->{if(!state.locked)a.editPreset(k);return true;});
+        }
+        minus=key(goalBottom,"−",21,CARD,FG,()->step(-1));
+        plus=key(goalBottom,"+",21,CARD,FG,()->step(1));
+        primary=key(goalBottom,"开始",21,LIME,BG,()->{
             if(!visible||!a.home.primary.isEnabled()||!canPrimary())return;
             if(state.locked&&(current==null?a.primaryAction()!=HOLD:!training.visible()||current.paused))return;
             a.primary();
         });
-        stop=key(controls,"■ 停止",24,0xfff45059,FG,()->{if(visible&&a.home.stop.isEnabled())a.send(STOP);});
+        stop=key(goalBottom,"停止",21,0xfff45059,FG,()->{if(visible&&a.home.stop.isEnabled())a.send(STOP);});
+        for(TextView b:new TextView[]{minus,plus,primary,stop})
+            ((LinearLayout.LayoutParams)b.getLayoutParams()).weight=1.6f;
         sensor=new OrientationEventListener(a){
             public void onOrientationChanged(int angle){
-                if(!foreground||!eligible()||!a.hasWindowFocus()||a.home.detailsVisible())return;
+                if(!foreground||a.home.locked()||!eligible()||!a.hasWindowFocus()||a.home.detailsVisible())return;
                 int to=state.rotation(angle);
                 if(to!=0&&to!=direction)orient(to);
             }
         };
     }
     TextView text(int max,int color){
-        TextView t=u.label("",max,color,true);t.setSingleLine();
+        TextView t=u.label("",max,color,true);t.setSingleLine();t.setHorizontallyScrolling(false);
         t.setAutoSizeTextTypeUniformWithConfiguration(9,max,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
         return t;
     }
@@ -167,10 +156,10 @@ final class WidePanel {
         TextView t=textLabel(s,14);t.setOnClickListener(v->action.run());row.addView(t,u.dp(width),-1);return t;
     }
     TextView key(LinearLayout row,String label,int max,int bg,int fg,Runnable action){
-        TextView t=u.key(row,label,max,bg,fg,action);t.setSingleLine();
+        TextView t=u.key(row,label,max,bg,fg,action);t.setSingleLine();t.setHorizontallyScrolling(false);
         t.setAutoSizeTextTypeUniformWithConfiguration(10,max,1,1);return t;
     }
-    void card(View v){v.setBackground(u.surface(CARD,13,0));int p=u.dp(4);v.setPadding(p,p,p,p);}
+    void card(View v){v.setBackground(u.surface(CARD,15,0));int p=u.dp(4);v.setPadding(p,p,p,p);}
     LinearLayout col(LinearLayout parent,float weight){
         LinearLayout l=u.column();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,weight);
         lp.setMargins(u.dp(2),0,u.dp(2),0);parent.addView(l,lp);return l;
@@ -200,40 +189,45 @@ final class WidePanel {
         if(state.locked)return;
         state.exit();orient(2);
     }
-    void chrome(){
-        View decor=a.getWindow().getDecorView();
-        if(android.os.Build.VERSION.SDK_INT>=30){
-            WindowInsetsController insets=decor.getWindowInsetsController();
-            if(insets!=null){
-                if(visible){
-                    insets.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                    insets.hide(WindowInsets.Type.systemBars());
-                }else insets.show(WindowInsets.Type.systemBars());
-                return;
-            }
+    private void setColumns(int mode){
+        if(mode==layoutMode)return;
+        layoutMode=mode;
+        boolean course=mode==1,timed=mode>=2;
+        int[] weights=timed?new int[]{22,40,38}:new int[]{30,35,35};
+        for(int i=0;i<3;i++){
+            View v=goalContent.getChildAt(i);
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)v.getLayoutParams();
+            lp.weight=weights[i];v.setLayoutParams(lp);
         }
-        decor.setSystemUiVisibility(visible?View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:View.SYSTEM_UI_FLAG_VISIBLE);
+        ((LinearLayout)grid.getParent()).removeView(grid);
+        grow(course?deviceCol:dataCol,grid,5);
+        panel.requestApplyInsets();
+        top.setVisibility(timed?View.VISIBLE:View.GONE);
+        courseBox.setVisibility(course?View.VISIBLE:View.GONE);
+        hardware.setVisibility(course?View.GONE:View.VISIBLE);
+        goalHeart.setVisibility(timed?View.VISIBLE:View.GONE);
+        monitor.setVisibility(timed?View.GONE:View.VISIBLE);
+        for(TextView b:quick)b.setVisibility(course?View.GONE:View.VISIBLE);
     }
     void render(long now){
         boolean enabled=eligible();
         if(!enabled&&direction!=2){state.locked=false;leave();}
-        boolean landscape=enabled&&a.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
+        boolean landscape=enabled&&!a.home.locked()&&a.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
         if(landscape!=visible){
             visible=landscape;a.home.hideDetails();state.locked=false;down=0;lock.removeCallbacks(unlock);
             portrait.setVisibility(visible?View.GONE:View.VISIBLE);
-            panel.setVisibility(visible?View.VISIBLE:View.GONE);chrome();
+            panel.setVisibility(visible?View.VISIBLE:View.GONE);a.layout.apply();
         }
         if(!visible)return;
         Lesson s=training.visible()?training.lesson:null;
-        if(current!=s){current=s;details=false;bars.invalidate();}
+        current=s;setColumns(PanelState.mode(s));
         boolean sim=s!=null&&s.sim,live=a.ble.received&&w.fresh(now);
         boolean paused=s!=null?s.paused:w.phase==PAUSE;
         boolean course=PanelState.mode(s)==1;
         boolean timed=s!=null&&s.run!=null;
         heading.setText(s==null?"自由跑":s.course.title);
         String status=sim?"模拟":!live?"等待反馈":w.status();
-        if(s!=null&&!sim&&live&&w.error==0)status=paused?"已暂停":timed?"目标跑":s.manual>0?"本段手动":s.auto?"自动调速":"手动调速";
+        if(s!=null&&!sim&&live&&w.error==0)status=paused?"已暂停":timed?w.status():s.manual>0?"本段手动":s.auto?"自动调速":"手动调速";
         if(timed&&s.run.stopping)status="等待停机反馈";
         if(!sim&&live&&w.error==0&&w.phase==Workout.STOPPING)status="停止中";
         phase.setText(status);phase.setTextColor(!sim&&(!live||w.error>0)?RED:LIME);
@@ -241,97 +235,59 @@ final class WidePanel {
         lock.setText(state.locked?"长按 2 秒解锁":"锁定");
         lock.setTextColor(state.locked?LIME:FG);u.enable(exit,!state.locked);u.enable(back,!state.locked);
         int v=sim?(paused?0:s.goal()):live?w.speed:-1;
-        dial.update(v);
+        goalDial.update(v);
         int target=course?s.goal():live?w.desired():-1;
         String info="目标速度 "+km(target)+" km/h";
-        if(!sim&&!live)info=a.ble.received?"数据中断 · 请核对面板":a.status;
-        else if(!sim&&w.error>0)info="故障 "+w.error+" · 请核对面板";
-        else if(!sim&&!w.message.isEmpty())info=w.message;
-        else if(timed&&s.run.stopping)info="等待停机反馈 · 请核对面板";
-        goal.setText(info);goal.setTextColor(!sim&&(!live||w.locked||w.error>0)?RED:FG);
-        bar.setVisibility(timed?View.VISIBLE:View.GONE);
-        progress.setVisibility(timed?View.VISIBLE:View.GONE);
-        tiles.setVisibility((course&&!details)||timed?View.GONE:View.VISIBLE);
-        courseBox.setVisibility(course&&!details?View.VISIBLE:View.GONE);
-        goalScroll.setVisibility(timed?View.VISIBLE:View.GONE);
-        quickTitle.setVisibility(course?View.GONE:View.VISIBLE);
-        for(LinearLayout row:quickRows)row.setVisibility(course?View.GONE:View.VISIBLE);
-        todayWideBox.setVisibility(course?View.VISIBLE:View.GONE);
-        if(course){
-            caption.setText("第 "+(s.index+1)+" / "+s.course.parts.size()+" 段 · "+s.part().name+" · 本段剩余");
-            big.setText(clock(s.remaining()));
-            if(s.index+1<s.course.parts.size()){
-                Course.Part p=s.course.parts.get(s.index+1);
-                next.setText("下一段  "+p.name+"   "+km(p.speed)+" km/h");
-            }else next.setText("最后一段");
-            next.setTextColor(s.remaining()<=10?LIME:FG);
-            courseTime.setText("课程进度   "+clock(s.elapsed/1000)+" / "+clock(s.course.seconds()));
-            bars.invalidate();
-            todayWideValue.setText(training.todayValueText());todayWideLabel.setText(training.todayLabelText());
-            todayWideBox.setContentDescription(training.todayLabelText()+" "+training.todayValueText()+"，点按切换");
-        }else if(timed){
-            GoalRun g=s.run;
-            caption.setText(g.distance?"剩余距离":"剩余时间");big.setText(g.left());
-            bar.setProgress(g.percent()*10);progress.setText("目标 "+g.format(g.threshold)+"    "+g.percent()+"%");
-            int hb=a.heart.value(now);
-            if(hb>=0){
-                int low=a.prefs.getInt("hrLow",HeartAuto.DEFAULT_LOW),high=a.prefs.getInt("hrHigh",HeartAuto.DEFAULT_HIGH);
-                boolean lowHr=hb<low,highHr=hb>high;
-                goalHeartValue.setText("♥ "+hb+" bpm");goalHeartValue.setTextColor(0xffff6b81);
-                goalHeartNote.setText("实时心率 · "+(lowHr?"低于下限":highHr?"高于上限":"区间内"));
-                goalHeartNote.setTextColor(highHr?RED:lowHr?0xffffb84d:LIME);
-                goalHeart.setContentDescription("实时心率 "+hb+" 次每分钟，"+(lowHr?"低于下限":highHr?"高于上限":"区间内"));
-            }else{
-                goalHeartValue.setText("♥ — bpm");goalHeartValue.setTextColor(DIM);
-                goalHeartNote.setText(a.heartSensor.connected?"等待心率数据":"未连接心率设备");goalHeartNote.setTextColor(DIM);
-                goalHeart.setContentDescription(goalHeartNote.getText().toString());
-            }
-        }else{
-            caption.setText("已跑距离");big.setText(w.metric(1,a.weight,live)+" km");
-        }
-        metric(0,course?"已跑距离":"已用时间",course?(sim?"—":w.metric(1,a.weight,live)+" km"):clock(w.activeMs/1000));
-        metric(1,timed?"已跑距离":"实时配速",timed?w.metric(1,a.weight,live)+" km":pace(v/10.));
-        metric(2,timed?"实时配速":"估算热量",timed?pace(v/10.):sim||a.weight<=0?"—":w.metric(2,a.weight,live)+" kcal");
-        metric(3,"设备功率",Records.power(live&&!sim?w.watts:-1));
+        if(!sim&&!live)info=a.ble.received?"数据中断 · 核对面板":a.status;
+        else if(!sim&&(w.error>0||w.locked))info="异常 · 核对面板";
+        else if(timed&&s.run.stopping)info="等待停机 · 核对面板";
+        if(!sim&&live&&!w.message.isEmpty()&&(w.locked||w.error!=0))info=w.message;
+        goalInfo.setText(info);goalInfo.setTextColor(!sim&&(!live||w.locked||w.error>0)?RED:FG);
+        daily.setText(training.todayValueText());dailyCaption.setText(training.todayLabelText());
         if(timed){
-            goalStats[0].setText(clock(w.activeMs/1000));goalLabels[0].setText("已用时间");
-            goalStats[1].setText(w.metric(1,a.weight,live)+" km");goalLabels[1].setText("已跑距离");
-            goalStats[2].setText(pace(v/10.));goalLabels[2].setText("实时配速");
-            goalStats[3].setText(Records.power(live&&!sim?w.watts:-1));goalLabels[3].setText("设备功率");
+            GoalRun g=s.run;
+            goalCaption.setText(g.distance?"剩余距离":"剩余时间");goalValue.setText(g.left());
+            int tint=u.color(FG,g.distance?MINT:GOLD);
+            goalValue.setTextColor(tint);
+            goalBar.setProgressTintList(android.content.res.ColorStateList.valueOf(u.glass?tint:LIME));
+            goalBar.setProgress(g.percent(),u.motionAllowed());
+            goalProgress.setText("目标 "+g.format(g.threshold)+"    "+g.percent()+"%");
+            goalHeart.render(now,state.locked||sim);
+        }else{
+            monitor.setVisibility(sim?View.GONE:View.VISIBLE);
+            if(!sim)monitor.render(now,true);
         }
-        if(!course){
-            for(int i=0;i<4;i++){
-                int n=w.presets[i];TextView t=quick[i];
-                t.setText(n%10==0?""+n/10:km(n));
-                boolean chosen=n==target;
-                if(chosen!=t.isSelected()){
-                    t.setSelected(chosen);t.setBackground(u.surface(chosen?LIME:BG,12,0));t.setTextColor(chosen?BG:FG);
-                }
-                u.enable(t,!state.locked&&(s==null||training.quick[i].isEnabled()));
-            }
+        if(course){
+            courseStage.setText("第 "+(s.index+1)+" / "+s.course.parts.size()+" 段 · "+s.part().name);
+            countdown.setText("本段剩余  "+clock(s.remaining()));
+            countdown.setTextColor(s.remaining()<=5?LIME:FG);
+            next.setText(StageStrip.next(s));
+            courseTime.setText(clock(s.elapsed/1000)+" / "+clock(s.course.seconds()));
+            bars.bind(s);
+        }
+        daily.setTextColor(u.color(FG,a.prefs.getBoolean("todayTime",false)?GOLD:MINT));
+        power.setTextColor(u.color(FG,GOLD));
+        goalStats[0].setTextColor(u.color(FG,MINT));goalStats[1].setTextColor(u.color(FG,GOLD));
+        goalStats[2].setTextColor(u.color(FG,PURPLE));goalStats[3].setTextColor(u.color(FG,ORANGE));
+        person.setText(!live||w.person<0?"—":w.person==1?"在位":"未检测到");
+        person.setTextColor(live&&w.person==1?LIME:DIM);
+        power.setText(Records.power(live?w.watts:-1));
+        goalStats[0].setText(sim?"—":w.metric(1,a.weight,live)+" km");
+        goalStats[1].setText(clock((timed?s.run.ms:course?s.elapsed:w.activeMs)/1000));
+        goalStats[2].setText(v>0?pace(v/10.)+" /km":"—");
+        goalStats[3].setText(sim?"—":w.metric(2,a.weight,live)+" kcal");
+        if(!course)for(int i=0;i<4;i++){
+            int n=w.presets[i];TextView b=quick[i];
+            b.setText(n%10==0?""+n/10:km(n));
+            b.setTextColor(n==target?LIME:FG);
+            u.enable(b,!state.locked&&(s==null||training.quick[i].isEnabled()));
         }
         int step=sim?5:w.step;
-        minus.setText(s==null?a.home.minus.getText():"− "+km(step));
-        plus.setText(s==null?a.home.plus.getText():"+ "+km(step));
+        minus.setText(s==null?a.home.minus.getText():"− "+Workout.km(step));
+        plus.setText(s==null?a.home.plus.getText():"+ "+Workout.km(step));
         u.enable(minus,!state.locked&&(s==null?a.home.minus:training.minus).isEnabled());
         u.enable(plus,!state.locked&&(s==null?a.home.plus:training.plus).isEnabled());
         primary.setText(a.home.primary.getText());stop.setText(a.home.stop.getText());
         u.enable(primary,canPrimary()&&a.home.primary.isEnabled());u.enable(stop,a.home.stop.isEnabled());
-    }
-    void metric(int i,String label,String value){labels[i].setText(label);stats[i].setText(value);}
-    final class Bars extends View {
-        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        Bars(){super(a);setContentDescription("分段速度曲线，点按切换运动数据");}
-        protected void onDraw(Canvas canvas){
-            if(current==null)return;
-            Course course=current.course;float x=0,scale=getWidth()/(float)course.seconds(),peak=course.peak();
-            for(int i=0;i<course.parts.size();i++){
-                Course.Part part=course.parts.get(i);float width=scale*part.sec;
-                float gap=Math.min(width*.1f,u.dp(2));
-                p.setColor(i==current.index?LIME:i<current.index?0xff637c31:0xff50535b);
-                canvas.drawRoundRect(x+gap,getHeight()*(1-part.speed/peak),x+width-gap,getHeight(),gap,gap,p);
-                x+=width;
-            }
-        }
     }
 }

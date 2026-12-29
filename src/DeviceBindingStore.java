@@ -1,7 +1,7 @@
 package local.xq.run;
 import android.content.*;
 
-/** Device identities are local-only runtime bindings; never copy them into backups or logs. */
+/** Bindings are included only in full NAS snapshots, never in ordinary exports or logs. */
 final class DeviceBindingStore {
     private final SharedPreferences p;
     DeviceBindingStore(Context context){p=context.getSharedPreferences("device-bindings",0);}

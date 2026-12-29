@@ -17,6 +17,7 @@ final class WebDavClient {
     }
     private static final class Reply {final int code;final byte[] body;Reply(int c,byte[] b){code=c;body=b;}}
     final String base,user,password,pin;
+    private String manifestTag;
     WebDavClient(String url,String user,String password,String pin){
         String b=url==null?"":url.trim();
         this.base=b.endsWith("/")?b:b+"/";this.user=user==null?"":user;this.password=password==null?"":password;this.pin=pin==null?"":pin.trim().toLowerCase(Locale.ROOT);
@@ -76,11 +77,15 @@ final class WebDavClient {
         int off=0;while(off<len){int n=in.read(out,off,len-off);if(n<0)throw new EOFException("response truncated");off+=n;}
     }
     private Reply call(String method,String target,byte[] body,String depth,String destination)throws Exception{
+        return call(method,target,body,depth,destination,null);
+    }
+    private Reply call(String method,String target,byte[] body,String depth,String destination,String condition)throws Exception{
         URL url=new URL(target);String path=url.getFile();if(path==null||path.isEmpty())path="/";
         String host=url.getHost(),hostHeader=host+(url.getPort()>0&&url.getPort()!=443?":"+url.getPort():"");
         StringBuilder head=new StringBuilder(method).append(' ').append(path).append(" HTTP/1.1\r\n");
         head.append("Host: ").append(hostHeader).append("\r\nConnection: close\r\nAccept: */*\r\n");
         if(!user.isEmpty())head.append("Authorization: Basic ").append(Base64.getEncoder().encodeToString((user+":"+password).getBytes(StandardCharsets.UTF_8))).append("\r\n");
+        if(condition!=null)head.append(condition).append("\r\n");
         if(depth!=null)head.append("Depth: ").append(depth).append("\r\n");
         if(destination!=null)head.append("Destination: ").append(destination).append("\r\nOverwrite: T\r\n");
         if(body!=null)head.append("Content-Type: application/octet-stream\r\nContent-Length: ").append(body.length).append("\r\n");
@@ -97,6 +102,7 @@ final class WebDavClient {
             while((line=readLine(in))!=null&&!line.isEmpty()){
                 int at=line.indexOf(':');if(at<=0)continue;
                 String k=line.substring(0,at).trim().toLowerCase(Locale.ROOT),v=line.substring(at+1).trim();
+                if(k.equals("etag")&&method.equals("GET")&&target.equals(base+"manifest.txt")&&v.matches("\"[!-~]+\""))manifestTag=v;
                 if(k.equals("content-length"))length=Integer.parseInt(v);
                 if(k.equals("transfer-encoding")&&v.toLowerCase(Locale.ROOT).contains("chunked"))chunked=true;
             }
@@ -123,6 +129,7 @@ final class WebDavClient {
         r=call("MKCOL",base+"snapshots/",null,null,null);accept("创建快照目录",r,200,201,204,405);
     }
     SyncManifest readManifest()throws Exception{
+        manifestTag=null;
         Reply r=call("GET",base+"manifest.txt",null,null,null);
         if(r.code==404)return null;
         accept("读取manifest",r,200);
@@ -151,6 +158,19 @@ final class WebDavClient {
         String mt=base+"manifest.tmp",mf=base+"manifest.txt";
         put(mt,m.encode().getBytes(StandardCharsets.UTF_8));
         try{move(mt,mf);}catch(Exception ex){deleteQuietly(mt);throw ex;}
+    }
+    void uploadAutomatic(SyncManifest m,byte[] data,String previous,java.util.function.BooleanSupplier allowed)throws Exception{
+        if(!allowed.getAsBoolean())throw new InterruptedIOException();
+        if(!previous.isEmpty()&&manifestTag==null)throw new IOException("NAS 未提供强 ETag，请手动同步");
+        String target=base+m.snapshotFile;
+        accept("上传快照",call("PUT",target,data,null,null,"If-None-Match: *"),200,201,204);
+        SyncManifest current=readManifest();
+        if(!BackupPolicy.safe(previous,current==null?null:current.snapshotId))
+            throw new HttpError("远端已更新",412);
+        if(!allowed.getAsBoolean())throw new InterruptedIOException();
+        String condition=current==null?"If-None-Match: *":manifestTag==null?null:"If-Match: "+manifestTag;
+        if(condition==null)throw new IOException("NAS 未提供强 ETag，请手动同步");
+        accept("更新清单",call("PUT",base+"manifest.txt",m.encode().getBytes(StandardCharsets.UTF_8),null,null,condition),200,201,204);
     }
     void removeSnapshot(SyncManifest m){deleteQuietly(base+m.snapshotFile);}
     static String fetchFingerprint(String rawUrl,String user,String password)throws Exception{

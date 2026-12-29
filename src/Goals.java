@@ -17,11 +17,13 @@ final class Goals {
     }
     static int percent(double n,int goal){return goal<=0?0:(int)Math.min(100,Math.round(n*100/goal));}
     static boolean valid(String k,int v){
+        if(k.equals("glassOpacity"))return v>=0&&v<=100;
         if(k.equals("step"))return Workout.validStep(v);
         if(k.matches("slot([0-9]|1[0-9]|20)"))return v>=0&&v<21;
         if(k.matches("preset[0-3]"))return Workout.validPreset(v);
         if(k.matches("goal[0-4]"))return v>0&&v<=10000;
         if(k.equals("hrLow")||k.equals("hrHigh"))return v>=HeartRate.MIN_BPM&&v<=HeartRate.MAX_BPM;
+        if(k.equals("hrMax"))return v>=100&&v<=240;
         if(k.equals("hrMaxSpeed"))return v>=10&&v<=120;
         if(k.equals("hrStep"))return Workout.validStep(v);
         if(k.equals("rows"))return v>=1&&v<=4;

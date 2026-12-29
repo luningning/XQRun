@@ -79,7 +79,9 @@ final class Courses {
         });
         if(training.active())action("返回训练  ·  "+training.lesson.course.title,training::show);
         if(!training.active()){
+            if(u.glass)u.note(body,"目标跑",MINT);
             LinearLayout goals=u.row(body,55);
+            if(u.glass)goals.setBackground(u.surface(CARD,18,0));
             u.key(goals,"时间目标跑",16,CARD,LIME,()->setup.show(false));
             u.key(goals,"距离目标跑",16,CARD,LIME,()->setup.show(true));
             u.space(body,10);
@@ -104,7 +106,7 @@ final class Courses {
             count++;
             FrameLayout frame=new FrameLayout(a);
             frame.setBackground(u.surface(CARD,18,0));frame.setClipToOutline(true);
-            frame.addView(new CourseCover(a,c),-1,-1);
+            if(!u.glass)frame.addView(new CourseCover(a,c),-1,-1);
             LinearLayout layer=u.column();layer.setPadding(u.dp(16),u.dp(5),u.dp(10),u.dp(12));
             LinearLayout head=u.row(layer,46);
             TextView t=u.label(c.title,21,FG,true);t.setGravity(Gravity.CENTER_VERTICAL);
@@ -114,7 +116,7 @@ final class Courses {
             TextView badge=u.label(c.level==0?"自建":"K"+c.level,12,BG,true);
             badge.setBackground(u.surface(LIME,6,0));info.addView(badge,u.dp(44),u.dp(23));
             info.addView(u.label("   "+duration(c)+"   ·   "+distance(c),14,FG,false));
-            u.space(layer,17);layer.addView(new ProfileChart(a,c,true),u.dp(135),u.dp(28));
+            u.space(layer,17);layer.addView(new ProfileChart(a,c,true),u.glass?-1:u.dp(135),u.dp(28));
             frame.addView(layer,-1,-1);frame.setOnClickListener(v->detail(c));
             body.addView(frame,-1,u.dp(138));u.space(body,12);
         }
@@ -125,7 +127,7 @@ final class Courses {
         title(c.title,this::list,"",null);
         LinearLayout summary=u.row(body,64);
         for(String s:new String[]{duration(c)+"\n总时长",distance(c)+"\n预计距离",Workout.km(c.peak())+" km/h\n最高速度"})
-            u.flex(summary,u.label(s,14,FG,true),0);
+            u.flex(summary,u.label(s,14,u.color(FG,s.contains("时长")?GOLD:s.contains("距离")?MINT:LIME),true),0);
         body.addView(new ProfileChart(a,c,false),-1,u.dp(96));
         u.note(body,(a.weight>0?"估算 "+Math.round(a.weight*c.km())+" kcal    ·    ":"")+"共 "+c.parts.size()+" 段    /    速度 km/h",DIM);
         LinearLayout tools=u.row(body,44);
@@ -156,7 +158,7 @@ final class Courses {
         update();
     }
     Switch toggle(String title,boolean value){
-        Switch v=new Switch(a);v.setChecked(value);v.setText(title);v.setTextColor(FG);
+        Switch v=new Switch(a);u.tintSwitch(v);v.setChecked(value);v.setText(title);v.setTextColor(FG);
         v.setThumbTintList(android.content.res.ColorStateList.valueOf(LIME));body.addView(v,-1,u.dp(46));return v;
     }
     void update(){

@@ -16,15 +16,27 @@ final class Workout {
     boolean fresh(long t){return last>=0 && t>=last && t-last<=1500;}
     final int[] presets={30,50,70,90};
     int queued,step=5;
-    private boolean moved;
-    static final int[] STEPS={1,3,5,8,10};
+    private boolean moved,stopAwaited,confirmedStop,stopTimeout;
+    boolean goalReady(long t){
+        return pending==0&&queued==0&&fresh(t)&&!locked&&error==0&&phase==IDLE&&speed==0&&stable>=3
+            &&(target==10||confirmedStop&&(target==0||target>=10&&target<=120));
+    }
+    boolean requestGoalStop(long t){
+        if(!request(STOP,t))return false;
+        stopAwaited=true;return true;
+    }
+    boolean requestGoalStart(long t){
+        if(!goalReady(t))return false;
+        return commit(START,t);
+    }
+    static final int[] STEPS={1,2,3,5,8,10};
     static boolean validStep(int n){for(int x:STEPS)if(x==n)return true;return false;}
     static boolean validPreset(int n){return n>=10&&n<=120&&n%5==0;}
     boolean preset(int n){
         for(int x:presets)if(n==x)return true;
         return false;
     }
-    void gap(){last=-1;stable=0;queued=0;}
+    void gap(){stopAwaited=confirmedStop=stopTimeout=false;last=-1;stable=0;queued=0;}
     int desired(){return queued>0?queued:pending>0?pending:target;}
     boolean resting(){return speed==0&&(phase==IDLE||phase==PAUSE);}
     int stepTarget(int delta){
@@ -60,6 +72,7 @@ final class Workout {
         if(!fresh(now)&&queued!=0){queued=0;message="数据中断，已取消目标调速";}
         if(pending!=0 && now-sent>=10000){
             queued=0;
+            stopTimeout=pending==STOP&&stopAwaited;
             pending=0;locked=true;message="未确认，请查看跑步机面板";
         }
     }
@@ -87,6 +100,10 @@ final class Workout {
     }
     boolean request(int action,long t){
         if(!allowed(action,t))return false;
+        return commit(action,t);
+    }
+    private boolean commit(int action,long t){
+        stopAwaited=false;confirmedStop=stopTimeout=false;
         queued=0;pending=action;sent=t;stable=0;
         message=action==STOP?"正在停止，核对跑带":action==HOLD?"正在暂停":
                 action>0?"等待达到 "+km(action)+" km/h":"等待设备启动";
@@ -116,6 +133,11 @@ final class Workout {
         }
         if(pending>0&&(!contiguous||err!=0||(state!=RUN&&state!=1)||v<=0||set<10||set>120)){
             pending=0;message="";
+        }
+        if(state!=IDLE||v!=0||err!=0)confirmedStop=false;
+        if(stopAwaited&&state==IDLE&&v==0&&err==0&&stable>=2&&t>sent){
+            stopAwaited=false;confirmedStop=true;
+            if(stopTimeout){stopTimeout=false;locked=false;message="";}
         }
         if(state==IDLE&&v==0){
             ended=true;meters=0;activeMs=0;peak=0;seconds=0;

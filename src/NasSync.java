@@ -59,54 +59,60 @@ final class NasSync {
     void syncToNas(boolean force, Done cb){
         if(!store.configured()){post(()->cb.done(false,false,"请先配置 NAS"));return;}
         io.execute(()->{
-            boolean ok=false,conflict=false;String msg;
-            try{
-                WebDavClient w=new WebDavClient(store.url(),store.user(),store.password(),store.pin());
-                w.prepare();
-                SyncManifest remote=w.readManifest();
-                if(!force&&remote!=null&&!remote.snapshotId.equals(store.lastId())){
-                    conflict=true;msg="NAS 上已有快照（"+when(remote.createdAt)+"），继续将覆盖最新标记";
-                }else{
-                    NasSnapshot.Content c=a.journal.worker.submit(()->{
-                        if(a.courses.training.active()||a.journal.h!=null)throw new IllegalStateException("请先结束当前运动后再同步");
-                        return NasSnapshot.capture(a);
-                    }).get();
-                    byte[] data=c.json.getBytes(StandardCharsets.UTF_8);
-                    SyncManifest m=new SyncManifest(c.snapshotId,"snapshots/"+c.snapshotId+".xqsnap",System.currentTimeMillis(),BuildInfo.VERSION,
-                        data.length,SyncManifest.sha256(data),c.records,c.courses);
-                    w.upload(m,data);store.synced(m.snapshotId);
-                    ok=true;msg="已同步到 NAS："+c.records+" 条记录，"+c.courses+" 门自建课程";
-                }
-            }catch(Exception ex){msg=message(ex);}
-            final boolean o=ok,cf=conflict;final String m=msg;post(()->cb.done(o,cf,m));
+            synchronized(NasJob.LOCK){
+                boolean ok=false,conflict=false;String msg;
+                try{
+                    WebDavClient w=new WebDavClient(store.url(),store.user(),store.password(),store.pin());
+                    w.prepare();
+                    SyncManifest remote=w.readManifest();
+                    if(!force&&remote!=null&&!remote.snapshotId.equals(store.lastId())){
+                        conflict=true;msg="NAS 上已有快照（"+when(remote.createdAt)+"），继续将覆盖最新标记";
+                    }else{
+                        NasSnapshot.Content c=a.journal.worker.submit(()->{
+                            if(a.courses.training.active()||a.journal.h!=null)throw new IllegalStateException("请先结束当前运动后再同步");
+                            return NasSnapshot.capture(a);
+                        }).get();
+                        byte[] data=c.json.getBytes(StandardCharsets.UTF_8);
+                        SyncManifest m=NasSnapshot.manifest(c,data);
+                        w.upload(m,data);store.synced(m.snapshotId,c.digest);
+                        ok=true;msg="已同步到 NAS："+c.records+" 条记录，"+c.courses+" 门自建课程";
+                    }
+                }catch(Exception ex){msg=message(ex);}
+                final boolean o=ok,cf=conflict;final String m=msg;post(()->cb.done(o,cf,m));
+            }
         });
     }
     void restoreLatest(Done cb){
         if(!store.configured()){post(()->cb.done(false,false,"请先配置 NAS"));return;}
         io.execute(()->{
-            boolean ok=false;String msg;
-            try{
-                WebDavClient w=new WebDavClient(store.url(),store.user(),store.password(),store.pin());
-                SyncManifest remote=w.readManifest();if(remote==null)throw new IOException("NAS 上没有可恢复的快照");
-                byte[] data=w.download(remote);
-                NasSnapshot.Parsed parsed=NasSnapshot.parse(new String(data,StandardCharsets.UTF_8));
-                if(!parsed.id.equals(remote.snapshotId))throw new IOException("快照编号与清单不一致");
-                if(parsed.backup.length()-2!=remote.records)throw new IOException("快照记录数与清单不一致");
-                int restored=a.journal.worker.submit(()->{
-                    if(a.courses.training.active()||a.journal.h!=null)throw new IllegalStateException("请先结束当前训练");
-                    NasSnapshot.Content safety=NasSnapshot.capture(a);
-                    try{
-                        return NasSnapshot.apply(a,parsed);
-                    }catch(Exception ex){
-                        try{NasSnapshot.apply(a,NasSnapshot.parse(safety.json));}catch(Exception ignored){}
-                        throw ex;
-                    }
-                }).get();
-                a.journal.execute(a.journal::totals);
-                store.synced(remote.snapshotId);
-                ok=true;msg="已从 NAS 完整恢复 "+restored+" 条记录（"+when(remote.createdAt)+"）";
-            }catch(Exception ex){msg=message(ex);}
-            final boolean o=ok;final String m=msg;post(()->cb.done(o,false,m));
+            synchronized(NasJob.LOCK){
+                boolean ok=false;String msg;
+                try{
+                    WebDavClient w=new WebDavClient(store.url(),store.user(),store.password(),store.pin());
+                    SyncManifest remote=w.readManifest();if(remote==null)throw new IOException("NAS 上没有可恢复的快照");
+                    byte[] data=w.download(remote);
+                    NasSnapshot.Parsed parsed=NasSnapshot.parse(new String(data,StandardCharsets.UTF_8));
+                    if(!parsed.id.equals(remote.snapshotId))throw new IOException("快照编号与清单不一致");
+                    if(parsed.backup.length()-2!=remote.records)throw new IOException("快照记录数与清单不一致");
+                    int restored=a.journal.worker.submit(()->{
+                        if(a.courses.training.active()||a.journal.h!=null)throw new IllegalStateException("请先结束当前训练");
+                        NasSnapshot.Content safety=NasSnapshot.capture(a);
+                        try{
+                            return NasSnapshot.apply(a,parsed);
+                        }catch(Exception ex){
+                            try{NasSnapshot.apply(a,NasSnapshot.parse(safety.json));}catch(Exception ignored){}
+                            throw ex;
+                        }
+                    }).get();
+                    a.journal.execute(a.journal::totals);
+                    String baseline="";
+                    try{baseline=a.journal.worker.submit(()->NasSnapshot.capture(a).digest).get();}
+                    catch(Exception ignored){/* Compare with the verified remote payload on the next check. */}
+                    store.synced(remote.snapshotId,baseline);
+                    ok=true;msg="已从 NAS 完整恢复 "+restored+" 条记录（"+when(remote.createdAt)+"）";
+                }catch(Exception ex){msg=message(ex);}
+                final boolean o=ok;final String m=msg;post(()->cb.done(o,false,m));
+            }
         });
     }
 }

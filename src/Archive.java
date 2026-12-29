@@ -98,13 +98,15 @@ final class Archive {
             }
         }
     }
-    void writeRow(JsonWriter out,Cursor c)throws IOException{
+    static void writeRow(JsonWriter out,Cursor c)throws IOException{
         out.beginArray();for(int i=0;i<c.getColumnCount();i++)out.value(c.getString(i));out.endArray();
     }
     void backup(JsonWriter out)throws Exception{
-        SQLiteDatabase sql=db.getReadableDatabase();
-        out.beginArray().value("XQRun-2").value(Extras.snapshot(a).toString());
-        try(Cursor c=sql.rawQuery("SELECT * FROM runs WHERE status<>0",null)){
+        backup(out,db.getReadableDatabase(),Extras.snapshot(a));
+    }
+    static void backup(JsonWriter out,SQLiteDatabase sql,JSONObject meta)throws Exception{
+        out.beginArray().value("XQRun-2").value(meta.toString());
+        try(Cursor c=sql.rawQuery("SELECT * FROM runs WHERE status<>0 ORDER BY id",null)){
             while(c.moveToNext()){
                 out.beginArray();writeRow(out,c);out.beginArray();
                 try(Cursor p=sql.rawQuery("SELECT * FROM points WHERE id=? ORDER BY t",new String[]{c.getString(0)})){

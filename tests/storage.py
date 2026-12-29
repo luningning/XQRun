@@ -68,28 +68,23 @@ profile_src=pathlib.Path('src/Profile.java').read_text('utf8')
 assert 'a.ensureBluetooth(()->a.ble.scanNearby())' in profile_src
 assert 'a.ensureBluetooth(()->a.heartSensor.scan())' in profile_src
 assert 'a.ensureBluetooth(()->a.heartSensor.connectBound())' in profile_src
-assert '0.3 km/h' in profile_src and '0.8 km/h' in profile_src
+assert profile_src.count('stepLabels()')==3 and 'Workout.STEPS' in profile_src
 tm_src=pathlib.Path('src/Treadmill.java').read_text('utf8')
 assert 'onUpdateConnectStatus' in tm_src and '蓝牙连接已断开' in tm_src
 assert 'profile.refreshBindings()' in main_src and 'onUpdateConnectStatus' not in pathlib.Path('src/Profile.java').read_text('utf8')
 manual_block=training[training.index('    void manual(int value){'):training.index('    void interrupt(String why){')]
 assert 'cancelHeartAuto' not in manual_block and 'heartAuto.rearm(now())' in manual_block
 assert 'heartAuto.rearm(t)' in training
-assert 'LinearLayout first=u.row(info,44)' in training
-assert 'info.addView(first' not in training
-assert 'info.addView(hrNote' in training
-assert 'hrCard=u.row(c.body,78)' in training
-assert 'c.body.addView(hrCard' not in training
-assert 'u.space(c.body,12);\n            hrCard=u.row(c.body,78)' in training
+card=pathlib.Path('src/HeartCard.java').read_text('utf8')
+assert 'hrCard=new HeartCard(this)' in training and training.count('c.body.addView(hrCard')==2 and 'new HeartCard(this,true)' in training
+assert 'owner.syncHeartSwitch(auto,now,blocked)' in card
+assert 'scale.invalidate()' in card and 'if(bpm<0)return;' in card
 wide_src=pathlib.Path('src/WidePanel.java').read_text('utf8')
-assert 'goalScroll.setVerticalScrollBarEnabled(false)' in wide_src
-assert 'goalScroll.setVisibility(timed?View.VISIBLE:View.GONE)' in wide_src
-assert 'goalHeartValue=text(38,0xffff6b81)' in wide_src
-assert 'goalHeartValue.setText("♥ "+hb+" bpm")' in wide_src
-assert 'goalStats[0].setText(clock(w.activeMs/1000))' in wide_src and 'goalLabels[0].setText("已用时间")' in wide_src
-assert 'goalStats[1].setText(w.metric(1,a.weight,live)+" km")' in wide_src and 'goalLabels[1].setText("已跑距离")' in wide_src
-assert 'goalStats[2].setText(pace(v/10.))' in wide_src and 'goalLabels[2].setText("实时配速")' in wide_src
-assert 'goalStats[3].setText(Records.power(live&&!sim?w.watts:-1))' in wide_src and 'goalLabels[3].setText("设备功率")' in wide_src
+assert 'setColumns(' in wide_src and 'goalBottom' in wide_src
+assert 'goalHeart=new HeartCard(training)' in wide_src and 'goalHeart.render(now,state.locked||sim)' in wide_src
+assert 'training.todayValueText()' in wide_src and '人体检测' in wide_src and '设备功率' in wide_src
+assert 'goalBottom=u.row(panel,50)' in wide_src and 'viewport.addView(goalContent' in wide_src
+assert 'addView(auto,-1,u.dp(48))' in card and 'row.addView(auto' not in card
 workout_src=pathlib.Path('src/Workout.java').read_text('utf8')
 assert 'STOPPING=2' in workout_src and 'case STOPPING:return "停止中"' in workout_src
 home_src=pathlib.Path('src/Home.java').read_text('utf8')
@@ -100,8 +95,55 @@ extras_src=pathlib.Path('src/Extras.java').read_text('utf8')
 assert 'merge(Main a,SQLiteDatabase db,boolean replace)' in extras_src and 'DELETE FROM plans' in extras_src and 'if(replace)goals.clear()' in extras_src
 nas_src=pathlib.Path('src/NasSnapshot.java').read_text('utf8')
 assert 'treadmillAddress' in nas_src and 'heartAddress' in nas_src and 'restoreText(backup.toString(),true)' in nas_src
-assert 'setVerticalScrollBarEnabled(false)' in wide_src
+assert 'readOnly' in card and 'new HeartCard(a.courses.training,true)' in home_src
+window=pathlib.Path('src/WindowLayout.java').read_text('utf8')
+assert 'getInsetsIgnoringVisibility' not in main_src+window
+assert 'setDecorFitsSystemWindows(false)' in window and 'displayCutout()' in window
+assert 'a.send(' not in window and 'a.write(' not in window
+assert 'layout.apply()' in main_src and 'Workout.km(step)' in wide_src
+assert 'StageStrip' in training and 'StageStrip' in wide_src
 manifest_src=pathlib.Path('AndroidManifest.xml').read_text('utf8')
 assert 'android.permission.INTERNET' in manifest_src
 assert "b'android.permission.INTERNET' not in perms" in pathlib.Path('build.py').read_text('utf8')
 print('PASS settings whitelist, transient training state and local-only device bindings stay separate')
+assert 'goalHeart.auto.setOnClickListener' in wide_src
+assert 'if(visible&&!state.locked&&current==training.lesson)' in wide_src
+
+assert '外观设置' in profile_src and 'new Appearance(this)' in profile_src
+assert 'ThemePrefs.export' in extras and 'ThemePrefs.restore' in extras
+assert 'obj.put("appearance"' in extras and 'ThemePrefs.isKey(key)' in extras
+appearance=pathlib.Path('src/Appearance.java').read_text('utf8')
+assert 'recreate(' not in appearance and 'a.send(' not in appearance
+assert 'glassOpacity' in appearance and '恢复默认外观' in appearance
+
+# Synthetic wire fixtures for both containers. No BLE, disk database or WebDAV.
+import json
+assert 'obj.put("defaultGrid"' in extras and 'if(defaultGrid)' in extras
+assert 'if(!ThemePrefs.isKey(key)' in extras
+assert 'XQRun-NAS-1' in nas_src and 'root.put("backup",backup)' in nas_src
+assert 'tag.equals("XQRun-1")' in pathlib.Path('src/Archive.java').read_text('utf8')
+style=dict(glass=True,glassOpacity=63,glow=False,motion=True,reduceMotion=False,systemFont=True,immersive=True,hideNavigation=False,hideStatus=True,useCutout=True,compactCards=False)
+for current in (False,True):
+    for default in (False,True):
+        settings={'slot'+str(i):i for i in range(21)}
+        settings.update(step=2,hrStep=5,allCards=True)
+        meta=dict(settings=settings,voice=True,runGoals={'time':30},plans=[],stars=[],baseline=[0,0])
+        if current:meta.update(appearance=style,defaultGrid=default)
+        backup=['XQRun-2',json.dumps(meta)]
+        snap=dict(format='XQRun-NAS-1',snapshotId='sample-01',backup=backup,treadmillName='',treadmillAddress='',heartName='',heartAddress='')
+        for payload in [backup,snap]:
+            decoded=json.loads(json.dumps(payload))
+            inner=decoded if isinstance(decoded,list) else decoded['backup']
+            assert inner[0]=='XQRun-2'
+            restored=json.loads(inner[1])
+            assert restored['settings']==settings and not set(style).intersection(restored['settings'])
+            assert restored.get('appearance')==(style if current else None)
+            assert restored.get('defaultGrid',False)==(current and default)
+            assert not {'treadmillAddress','heartAddress'}.intersection(restored)
+job=pathlib.Path("src/NasJob.java").read_text("utf8")
+assert "BackupPolicy.changed" in job and "BackupPolicy.safe" in job and "uploadAutomatic" in job
+assert "Treadmill" not in job and "new Journal(" not in nas_src
+assert "setPersisted(true)" in job and "RECEIVE_BOOT_COMPLETED" in manifest_src
+dav=pathlib.Path("src/WebDavClient.java").read_text("utf8")
+assert "If-Match: " in dav and "If-None-Match: *" in dav
+print('PASS synthetic local V2 / NAS-1 metadata containers, legacy and themed grids')

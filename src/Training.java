@@ -20,8 +20,10 @@ final class Training {
     private TextView stage,target,remaining,elapsed,next,mode,progress,status;
     private LinearLayout todayCard;
     private TextView todayValue,todayLabel;
-    private LinearLayout hrCard;
-    private TextView hrValue,hrUnit,hrNote,hrIcon;
+    private HeartCard hrCard;
+    private StageStrip strip;
+    private TextView courseDistance,coursePace,courseCalories;
+    HeartZones zones=new HeartZones();
     private boolean quickShown;
     private final SharedPreferences recovery;
     private boolean detached,recovered;
@@ -29,7 +31,7 @@ final class Training {
     private int checkpointIndex=-1;
     final HeartAuto heartAuto=new HeartAuto();
     private int hrExpected=-1;
-    private Switch hrSwitch;
+
     TextView minus,plus;
     private Dial dial;
     private ProgressBar bar;
@@ -87,7 +89,33 @@ final class Training {
         a.select(1);a.render();
     }
     final TextView[] quick=new TextView[4];
+    private String goalDevice;
+    boolean changedGoalDevice(){
+        return goalActive()&&!a.ble.boundAddress().equals(goalDevice);
+    }
+    boolean keepGoal(){
+        return goalActive()&&started&&!lesson.run.stopping&&a.ble.boundAddress().equals(goalDevice);
+    }
+    void feedbackLost(String why){
+        if(!keepGoal()){interrupt(why);return;}
+        suspendHeart(why);needsSpeed=false;lesson.cancelAuto();
+    }
     void startGoal(GoalRun g){
+        if(active()||!a.inForeground())return;
+        if(a.ble.active&&a.ble.received&&w.goalReady(now())&&w.target>g.speed){
+            int retained=w.target;
+            new android.app.AlertDialog.Builder(a).setTitle("确认跑带起始速度")
+                .setMessage("设备保留了 "+Workout.km(retained)+" km/h，可能先按此速度启动，再调整到 "+Workout.km(g.speed)+" km/h。请核对面板。")
+                .setNegativeButton("取消",null).setPositiveButton("确认开始",(dialog,i)->{
+                    if(a.inForeground()&&!active()&&w.target==retained&&w.goalReady(now()))beginGoal(g);
+                    else c.toast("设备状态已变化，请重新检查");
+                }).show();
+            return;
+        }
+        beginGoal(g);
+    }
+    private void beginGoal(GoalRun g){
+        goalDevice=a.ble.boundAddress();
         Course single=new Course("target",g.title(),0);
         // Single manual stage. GoalRun owns completion, not the stage clock.
         single.parts.add(new Course.Part(g.title(),60,g.speed));
@@ -101,8 +129,11 @@ final class Training {
         if(active()){show();a.render();return;}
         if(rate==1){
             if(!a.ble.active){a.connection();return;}
-            if(!a.ble.received||!w.allowed(Workout.START,now())){
-                c.toast("等待蓝牙稳定、跑带待机且目标 1.0 km/h");return;
+            if(!a.ble.received||!(goal!=null?w.goalReady(now()):w.allowed(Workout.START,now()))){
+                c.toast(goal==null?"等待蓝牙稳定、跑带待机且目标 1.0 km/h":
+                    w.locked||w.error!=0?"控制已锁定或设备故障，请核对面板":
+                    !w.fresh(now())?"等待蓝牙实时反馈":w.phase!=Workout.IDLE||w.speed!=0?"请等待跑带完全停止":
+                    w.stable<3||w.pending!=0?"等待待机反馈稳定":"目标速度异常，请检查面板");return;
             }
         }else if(a.ble.active&&(!a.ble.received||!w.fresh(now())||w.phase!=Workout.IDLE||w.pending!=0)){
             c.toast("请先结束实际运动或断开设备再模拟");return;
@@ -120,19 +151,17 @@ final class Training {
     void show(){
         if(lesson==null)return;
         c.begin("live");
-        c.title(lesson.course.title,c::list,"横屏",a.wide::enter);
-        stage=u.label("",16,LIME,true);c.body.addView(stage,-1,u.dp(40));
+        c.title(lesson.course.title,lesson.run==null?null:c::list,"横屏",a.wide::enter);
+        stage=u.label("",16,LIME,true);stage.setMaxLines(1);stage.setAutoSizeTextTypeUniformWithConfiguration(10,20,1,1);c.body.addView(stage,-1,u.dp(40));
         if(lesson.run!=null){
             stage.setTextSize(23);stage.setBackground(u.surface(CARD,12,0));
         }
         dial=new Dial(a);c.body.addView(dial,-1,u.dp(156));
-        LinearLayout speed=u.row(c.body,48);
-        minus=u.key(speed,"− "+Workout.km(lesson.sim?5:w.step),17,CARD,FG,()->adjust(-5));
-        target=u.label("",14,FG,false);u.flex(speed,target,0);
-        plus=u.key(speed,"+ "+Workout.km(lesson.sim?5:w.step),17,CARD,FG,()->adjust(5));
+        minus=a.home.minus;plus=a.home.plus;
+        target=u.label("",15,FG,true);c.body.addView(target,-1,u.dp(28));
         u.space(c.body,12);
-        quickShown=lesson.run!=null;hrSwitch=null;hrCard=null;hrValue=null;hrUnit=null;hrNote=null;hrIcon=null;
-        LinearLayout keys=u.row(c.body,quickShown?46:68);
+        quickShown=lesson.run!=null;hrCard=null;zones=new HeartZones();
+        LinearLayout keys=u.row(c.body,quickShown?46:36);
         todayCard=null;todayValue=null;todayLabel=null;
         if(quickShown){
             for(int i=0;i<4;i++){
@@ -144,35 +173,17 @@ final class Training {
                 quick[i].setOnLongClickListener(v->{a.editPreset(k);return true;});
             }
         }else{
-            todayCard=u.column();todayCard.setGravity(android.view.Gravity.CENTER);
-            todayCard.setBackground(u.surface(CARD,14,0));
-            todayCard.setPadding(u.dp(8),u.dp(3),u.dp(8),u.dp(3));
-            todayValue=u.label("",23,FG,true);todayValue.setSingleLine(true);
-            todayValue.setAutoSizeTextTypeUniformWithConfiguration(13,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            todayLabel=u.label("",12,DIM,false);
-            todayCard.addView(todayValue,-1,u.dp(31));
-            todayCard.addView(todayLabel,-1,u.dp(18));
-            todayCard.setOnClickListener(v->toggleTodayMetric());
-            u.flex(keys,todayCard,0);
+            todayCard=keys;keys.setBackground(u.surface(CARD,12,0));
+            todayValue=u.label("",16,FG,true);todayLabel=u.label("",12,DIM,false);
+            u.flex(keys,todayLabel,0);u.flex(keys,todayValue,0);
+            keys.setOnClickListener(v->toggleTodayMetric());
+            showCourse();render();return;
         }
         if(lesson.run!=null){
             u.space(c.body,12);
-            hrCard=u.row(c.body,78);hrCard.setBackground(u.surface(CARD,16,LINE));
-            hrCard.setPadding(u.dp(12),0,u.dp(6),0);
-            hrIcon=u.label("♥",30,0xffff5d73,true);hrCard.addView(hrIcon,u.dp(38),-1);
-            LinearLayout info=u.column();info.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            LinearLayout first=u.row(info,44);
-            hrValue=u.label("—",36,FG,true);hrValue.setSingleLine(true);
-            hrValue.setAutoSizeTextTypeUniformWithConfiguration(22,38,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            first.addView(hrValue,u.dp(138),-1);
-            hrUnit=u.label("bpm",14,DIM,false);first.addView(hrUnit,u.dp(42),-1);
-            hrNote=u.label("未连接心率设备",12,DIM,false);hrNote.setGravity(android.view.Gravity.START);
-            info.addView(hrNote,-1,u.dp(22));
-            u.flex(hrCard,info,0);
-            hrSwitch=new Switch(a);hrSwitch.setText("自动关");hrSwitch.setTextColor(FG);hrSwitch.setTextSize(13);
-            hrSwitch.setThumbTintList(android.content.res.ColorStateList.valueOf(LIME));
-            hrSwitch.setOnClickListener(v->toggleHeartAuto());
-            hrCard.addView(hrSwitch,-2,-1);
+            hrCard=new HeartCard(this);
+            hrCard.auto.setOnClickListener(v->toggleHeartAuto());
+            c.body.addView(hrCard,-1,-2);
         }
         u.space(c.body,10);
         LinearLayout time=u.row(c.body,66);
@@ -190,6 +201,31 @@ final class Training {
         status=u.label("",13,DIM,false);c.body.addView(status,-1,u.dp(46));
         render();
     }
+    private TextView courseField(LinearLayout row,int size){
+        TextView v=u.label("",size,FG,true);
+        v.setMaxLines(2);v.setAutoSizeTextTypeUniformWithConfiguration(10,size,1,1);
+        v.setBackground(u.surface(CARD,12,0));u.flex(row,v,2);return v;
+    }
+    private void showCourse(){
+        u.space(c.body,6);
+        LinearLayout recap=u.row(c.body,50);
+        remaining=courseField(recap,20);next=courseField(recap,15);
+        progress=u.label("",13,DIM,false);c.body.addView(progress,-1,u.dp(24));
+        strip=new StageStrip(a);c.body.addView(strip,-1,u.dp(48));
+        u.space(c.body,5);
+        if(!lesson.sim){
+            hrCard=new HeartCard(this,true);
+            c.body.addView(hrCard,-1,-2);
+        }
+        u.space(c.body,5);
+        LinearLayout first=u.row(c.body,54);
+        courseDistance=courseField(first,19);elapsed=courseField(first,19);
+        u.space(c.body,4);
+        LinearLayout second=u.row(c.body,54);
+        coursePace=courseField(second,19);courseCalories=courseField(second,19);
+        mode=u.label("",13,LIME,true);c.body.addView(mode,-1,u.dp(25));
+        status=u.label("",12,DIM,false);c.body.addView(status,-1,u.dp(32));
+    }
     void render(){
         if(lesson==null||!c.screen.equals("live"))return;
         Lesson s=lesson;long t=now();
@@ -197,10 +233,10 @@ final class Training {
             GoalRun g=s.run;
             stage.setText((g.distance?"剩余距离  ":"剩余时间  ")+g.left());
             dial.update(w.fresh(t)?w.speed:-1);
-            target.setText("目标 "+Workout.km(needsSpeed?g.speed:w.desired()));
+            target.setText("目标速度  "+Workout.km(needsSpeed?g.speed:w.desired())+" km/h");
             remaining.setText(Workout.clock(g.ms/1000)+"\n已用时间");
             elapsed.setText(Records.dist(g.meters)+" km\n已跑距离");
-            bar.setProgress(g.percent()*10);
+            bar.setProgress(g.percent()*10,u.motionAllowed());
             progress.setText("目标 "+g.format(g.threshold)+"   ·   已完成 "+g.percent()+"%");
             next.setText("配速 "+Workout.pace(w.fresh(t)?w.speed/10.:0)+"    均速 "+w.metric(3,a.weight,true)+" km/h");
             mode.setText("热量 "+w.metric(2,a.weight,true)+" kcal    设备功率 "+Records.power(w.fresh(t)?w.watts:-1));
@@ -208,20 +244,27 @@ final class Training {
         }else{
         stage.setText("第 "+(s.index+1)+" / "+s.course.parts.size()+" 段   ·   "+s.part().name);
         dial.update(s.sim?(s.paused?0:s.goal()):w.fresh(t)?w.speed:-1);
-        target.setText("目标 "+Workout.km(s.goal()));
+        target.setText("目标速度  "+Workout.km(s.goal())+" km/h");
         remaining.setText(Workout.clock(s.remaining())+"\n本段剩余");
         elapsed.setText(Workout.clock(s.elapsed/1000)+"\n已用时间");
-        int permille=(int)(s.elapsed/s.course.seconds());
-        bar.setProgress(permille);
-        progress.setText(permille/10.0+"%    /    共 "+Workout.clock(s.course.seconds()));
-        if(s.index+1<s.course.parts.size()){
-            Course.Part p=s.course.parts.get(s.index+1);
-            next.setText("下一段  "+p.name+"   "+Workout.km(p.speed)+" km/h · "+Workout.clock(p.sec));
-        }else next.setText("最后一段");
+        boolean live=!s.sim&&w.fresh(t);
+        remaining.setTextColor(s.remaining()<=5?LIME:FG);
+        progress.setText(Workout.clock(s.elapsed/1000)+"  /  "+Workout.clock(s.course.seconds()));
+        strip.bind(s);next.setText(StageStrip.next(s));
+        courseDistance.setText("本次距离\n"+(s.sim?"—":w.metric(1,a.weight,live)+" km"));
+        coursePace.setText("实时配速\n"+(live&&w.speed>0?Workout.pace(w.speed/10.)+" /km":"—"));
+        courseCalories.setText("消耗热量\n"+(s.sim?"—":w.metric(2,a.weight,live)+" kcal"));
         mode.setText(s.sim?s.rate+"× 模拟  ·  不发送蓝牙指令":modeName(s)+"  ·  "+(w.fresh(t)?w.status():"无实时反馈"));
         String voice=c.coach.enabled&&!c.coach.ready?"  ·  缺少离线中文语音":"";
         status.setText((!s.sim&&!w.message.isEmpty()?w.message:note)+voice);
         }
+        target.setTextColor(u.color(FG,LIME));
+        remaining.setTextColor(u.color(FG,GOLD));elapsed.setTextColor(u.color(FG,s.run==null?GOLD:MINT));
+        if(s.run==null){
+            if(s.remaining()<=5)remaining.setTextColor(LIME);
+            courseDistance.setTextColor(u.color(FG,MINT));coursePace.setTextColor(u.color(FG,PURPLE));
+            courseCalories.setTextColor(u.color(FG,ORANGE));todayValue.setTextColor(u.color(FG,todayTime()?GOLD:MINT));
+        }else stage.setTextColor(u.color(LIME,s.run.distance?MINT:GOLD));
         renderHeart(t);
         boolean tune=!s.paused&&(s.run==null||!s.run.stopping)&&(s.sim||w.canTune(t));
         if(quickShown){
@@ -237,14 +280,15 @@ final class Training {
             renderToday();
         }
         int base=s.sim?s.goal():w.desired();
-        int step=s.sim?5:w.step;u.enable(minus,tune&&base>=10+step);u.enable(plus,tune&&base<=120-step);
+        if(!visible())return;
+        int step=s.sim?5:w.step;minus.setText("− "+Workout.km(step));plus.setText("+ "+Workout.km(step));u.enable(minus,tune&&base>=10+step);u.enable(plus,tune&&base<=120-step);
     }
     private String modeName(Lesson s){
         if(s.auto)return "分段自动调速";
         if(s.paused&&s.autoChoice)return "自动调速已暂停";
         return "手动调速";
     }
-    private DailyTotals.Day todayTotals(){
+    DailyTotals.Day todayTotals(){
         LocalDate date=LocalDate.now();
         DailyTotals.Day stored=a.records.daily.get(date);
         DailyTotals.Day out=new DailyTotals.Day();out.add(stored.meters,stored.ms);
@@ -270,58 +314,63 @@ final class Training {
         todayCard.setContentDescription((time?"本日累计时间 ":"本日累计距离 ")+todayValue.getText()+"，点按切换");
     }
     private void renderHeart(long t){
-        if(hrSwitch==null||lesson==null||lesson.run==null)return;
-        boolean fresh=a.heart.fresh(t),stopping=lesson.run.stopping;
-        boolean enabled=heartAuto.enabled();
-        hrSwitch.setChecked(enabled&&fresh&&!stopping&&!lesson.paused);
-        hrSwitch.setText(enabled?"自动开":"自动关");
-        hrSwitch.setContentDescription((enabled?"心率自动调速已开启":"心率自动调速已关闭")+(fresh?"":"，当前不可用")+"，开关");
-        int bpm=a.heart.value(t);
-        if(fresh){
-            hrValue.setText(String.valueOf(bpm));hrValue.setTextColor(0xffff6b81);
-            u.enable(hrIcon,true);
-            int low=a.prefs.getInt("hrLow",HeartAuto.DEFAULT_LOW),high=a.prefs.getInt("hrHigh",HeartAuto.DEFAULT_HIGH);
-            boolean lowHr=bpm<low,highHr=bpm>high;
-            hrNote.setText("实时心率 · "+(lowHr?"低于下限":highHr?"高于上限":"区间内"));
-            hrNote.setTextColor(highHr?RED:lowHr?0xffffb84d:LIME);
-            hrCard.setBackground(u.surface(CARD,16,enabled?LIME:LINE));
-            hrCard.setContentDescription("实时心率 "+bpm+" 次每分钟，"+(lowHr?"低于下限":highHr?"高于上限":"区间内"));
-        }else{
-            hrValue.setText("—");hrValue.setTextColor(DIM);u.enable(hrIcon,false);
-            hrNote.setText(a.heartSensor.connected?"等待心率数据":"未连接心率设备");hrNote.setTextColor(DIM);
-            hrCard.setBackground(u.surface(CARD,16,LINE));
-            hrCard.setContentDescription(hrNote.getText().toString());
-        }
-        u.enable(hrSwitch,fresh&&!stopping&&!lesson.paused);
+        if(hrCard!=null&&lesson!=null&&!lesson.sim)hrCard.render(t,false);
+    }
+    Switch heartSwitch(){
+        Switch control=new Switch(a);
+        control.setText("自动调速");control.setTextColor(FG);control.setTextSize(13);
+        control.setSwitchPadding(u.dp(6));
+        control.setThumbTintList(new android.content.res.ColorStateList(
+            new int[][]{{android.R.attr.state_checked},{}},new int[]{LIME,DIM}));
+        return control;
+    }
+    void syncHeartSwitch(Switch control,long t,boolean blocked){
+        boolean available=lesson!=null&&lesson.run!=null&&!lesson.sim&&!lesson.paused
+            &&!lesson.run.stopping&&a.heart.fresh(t)&&w.fresh(t)&&!w.locked&&w.error==0;
+        control.setChecked(heartAuto.wanted());
+        control.setText(heartAuto.wanted()&&(!available||!heartAuto.enabled())?"心率调速 · 待恢复":"心率自动调速");
+        u.enable(control,(available||heartAuto.wanted())&&!blocked);
+
     }
     void toggleHeartAuto(){
-        if(!active()||lesson.run==null)return;
+        if(!active()||lesson.run==null||lesson.sim||!visible()||!a.inForeground())return;
         long t=now();
-        if(heartAuto.enabled()){cancelHeartAuto("心率自动调速已关闭");render();return;}
+        if(heartAuto.wanted()){cancelHeartAuto("心率自动调速已关闭");render();return;}
         if(!a.heart.fresh(t)){a.toast("未连接心率设备或没有有效心率");render();return;}
-        if(lesson.paused||lesson.run.stopping||!w.fresh(t)){a.toast("等待实时反馈后再开启");render();return;}
+        if(lesson.paused||lesson.run.stopping||!w.fresh(t)||w.locked||w.error!=0){a.toast("等待实时反馈后再开启");render();return;}
         heartAuto.start(t);hrExpected=w.pending==0&&!lesson.auto?w.target:-1;
         note="心率自动调速已开启";render();
     }
+    void suspendHeart(String why){
+        heartAuto.suspend();hrExpected=-1;
+        if(why!=null)note=why;
+    }
     void cancelHeartAuto(String why){
-        if(!heartAuto.enabled()){hrExpected=-1;return;}
+        if(!heartAuto.wanted()){hrExpected=-1;return;}
         heartAuto.cancel();hrExpected=-1;if(why!=null&&!why.isEmpty())note=why;
     }
     boolean heartAutoEnabled(){return heartAuto.enabled();}
     private void heartTick(long t){
-        if(!heartAuto.enabled()||lesson==null||lesson.run==null)return;
-        if(!active()||lesson.paused||lesson.run.stopping){cancelHeartAuto("心率自动调速已退出");return;}
-        if(!a.heart.fresh(t)){cancelHeartAuto("心率信号中断，已退出自动调速");return;}
-        if(!w.fresh(t)||w.error!=0||w.locked){cancelHeartAuto("跑步机反馈异常，已退出自动调速");return;}
-        if(!started){
-            if(w.phase==Workout.PAUSE)cancelHeartAuto("已退出心率自动调速");
+        if(!heartAuto.wanted()||!goalActive()||lesson.run.stopping)return;
+        if(!a.inForeground()||!visible()||lesson.paused||!a.ble.active||!a.ble.received||
+            !a.heart.fresh(t)||!w.fresh(t)||w.error!=0||w.locked||!a.ble.boundAddress().equals(goalDevice)){
+            suspendHeart(null);return;
+        }
+        if(!heartAuto.enabled()){
+            if(heartAuto.restore(w,t,started&&!needsSpeed&&!waitingResume)){
+                hrExpected=w.target;note="心率自动调速已恢复 · 重新采集心率";
+            }
             return;
         }
-        if(w.pending<0){cancelHeartAuto("已退出心率自动调速");return;}
+        if(!started){
+            if(w.phase==Workout.PAUSE)suspendHeart("已退出心率自动调速");
+            return;
+        }
+        if(w.pending<0){suspendHeart("已退出心率自动调速");return;}
         if(w.pending>0||(lesson.auto&&needsSpeed))return;
         if(w.phase==Workout.STOPPING){cancelHeartAuto("跑步机停止中，已退出心率自动调速");return;}
         if(w.phase==1)return;
-        if(w.phase!=Workout.RUN){cancelHeartAuto("已退出心率自动调速");return;}
+        if(w.phase!=Workout.RUN){suspendHeart("已退出心率自动调速");return;}
         if(w.speed!=w.target||w.stable<2)return;
         if(hrExpected<0){hrExpected=w.target;return;}
         if(w.target!=hrExpected){
@@ -336,6 +385,10 @@ final class Training {
     }
     void controls(){
         if(!active())return;
+        if(goalActive()&&!a.ble.active){
+            a.home.primary.setText("重新连接");u.enable(a.home.primary,true);
+            a.home.stop.setText("结束记录");u.enable(a.home.stop,true);return;
+        }
         if(lesson.run!=null&&lesson.run.stopping){
             a.home.primary.setText("等待停机");u.enable(a.home.primary,false);return;
         }
@@ -372,6 +425,7 @@ final class Training {
     }
     void primary(){
         if(!active())return;
+        if(goalActive()&&!a.ble.active){a.connection();return;}
         if(detached){
             if(!a.ble.active)a.connection();
             else if(a.ble.received&&w.fresh(now()))reconnect();
@@ -393,7 +447,7 @@ final class Training {
                 persistCheckpoint(true);
             }
         }else{
-            cancelHeartAuto(null);lesson.pause();needsSpeed=false;note="已暂停";c.coach.silence();
+            suspendHeart(null);lesson.pause();needsSpeed=false;note="已暂停";c.coach.silence();
             if(!lesson.sim)a.send(Workout.HOLD);
             persistCheckpoint(true);
         }
@@ -420,7 +474,7 @@ final class Training {
     }
     void interrupt(String why){
         if(!active()||detached)return;
-        cancelHeartAuto(null);
+        suspendHeart(null);
         lesson.interrupt();needsSpeed=false;waitingResume=false;note=why;
         c.coach.silence();
         persistCheckpoint(true);
@@ -433,6 +487,11 @@ final class Training {
         c.coach.silence();
         if(c.screen.equals("live")){
             c.begin("summary");c.title("训练摘要",c::list,"",null);
+            if(lesson.run!=null&&lesson.run.reached()&&GoalRun.stopped(w.phase,w.speed)){
+                TextView done=u.label("✓  目标完成",25,LIME,true);
+                c.body.addView(done,-1,u.dp(60));if(u.motionAllowed()){done.setAlpha(0);done.setTranslationY(u.dp(10));
+                done.animate().alpha(1).translationY(0).setDuration(600).start();}
+            }
             if(lesson.run!=null)u.card(c.body,lesson.course.title,why+"\n"+lesson.run.summary()+"\n"+Workout.clock(lesson.run.ms/1000)+"   ·   "+Records.dist(lesson.run.meters)+" km");
             else u.card(c.body,lesson.course.title,why+"\n已用时间  "+Workout.clock(lesson.elapsed/1000)+"    ·    第 "+(lesson.index+1)+" 段");
             if(!lesson.sim&&!GoalRun.stopped(w.phase,w.speed))u.note(c.body,"请核对跑带和实体面板。结束课程不代表跑带已经停止。",RED);
@@ -446,7 +505,7 @@ final class Training {
         if(lesson.run!=null)heartTick(t);
         if(lesson.sim){advance(t,true);return;}
         if(!w.fresh(t)||w.error!=0||w.locked){
-            if(!lesson.paused||lesson.auto)interrupt("反馈异常，已取消自动调速，请检查面板");
+            if(!lesson.paused||lesson.auto)feedbackLost("反馈异常，调速暂停，请检查面板");
         }
     }
     boolean goalActive(){return live()&&lesson.run!=null;}
@@ -473,13 +532,13 @@ final class Training {
         if(detached)return;
         if(goalActive()&&lesson.run.stopping)return;
         if(!live())return;
-        if(!w.fresh(now())||w.error!=0||w.locked){interrupt("数据异常，请检查面板");return;}
+        if(!w.fresh(now())||w.error!=0||w.locked){feedbackLost("数据异常，请检查面板");return;}
         if(w.phase==Workout.IDLE&&w.speed==0&&w.pending!=Workout.START){
             if(recovered&&lesson.run==null&&lesson.paused)return;
             end("设备已停止");return;
         }
         if(w.phase==Workout.PAUSE&&w.pending!=Workout.RESUME){
-            cancelHeartAuto(null);lesson.pause();needsSpeed=false;if(!recovered)note="已暂停";return;
+            suspendHeart(null);lesson.pause();needsSpeed=false;if(!recovered)note="已暂停";return;
         }
         if(waitingResume&&w.phase==Workout.RUN&&w.pending==0){
             waitingResume=false;

@@ -74,6 +74,7 @@ final class Journal extends SQLiteOpenHelper {
     }
     void finish(int status){
         if(h==null)return;
+        a.screen.finish(status,h);
         persist(status==1&&(link==null||link.run==null)&&!a.prefs.getBoolean("autosave",true)?3:status);h=null;link=null;
         a.w.ended=true;
     }
@@ -92,6 +93,7 @@ final class Journal extends SQLiteOpenHelper {
                 totals();a.runOnUiThread(()->{
                     if(a.isDestroyed())return;
                     a.records.show();
+                    NasJob.schedule(a,a.profile.nasStore);
                     if(a.tab==3&&a.profile.page==0)a.profile.go(0);
                 });
             }

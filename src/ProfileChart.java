@@ -22,6 +22,17 @@ final class ProfileChart extends View {
             p.setColor(0xff363b40);
             for(int i=1;i<=3;i++)canvas.drawLine(0,h*i/4,w,h*i/4,p);
         }
+        if(((Main)getContext()).ui.glass){
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0,0,0,h,Ui.MINT,0xff057560,Shader.TileMode.CLAMP));
+            float x=0;
+            for(Course.Part step:course.parts){
+                float width=w*step.sec/total,gap=Math.min(width*.08f,d*2);
+                canvas.drawRoundRect(x+gap,h-(h-4*d)*step.speed/peak,x+width-gap,h,3*d,3*d,p);
+                x+=width;
+            }
+            return;
+        }
         path.reset();float x=0;
         for(Course.Part step:course.parts){
             float y=h-(h-4*d)*step.speed/peak;
